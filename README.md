@@ -10,7 +10,7 @@ The project is designed to support Grafana dashboards, automated reports and ope
 
 ## Current Version
 
-`1.0.0-alpha.1`
+`1.0.0-alpha.2`
 
 ## Implemented Features
 
@@ -24,6 +24,12 @@ The project is designed to support Grafana dashboards, automated reports and ope
 - Service coverage validation
 - Structured JSON output
 - Exception handling
+- Native SLI collection
+- Multiple reporting period support
+- SLI matrix validation
+- Service identifier consistency checks
+- Native uptime and downtime indicators
+- Error budget collection
 
 ## Compatibility
 
@@ -73,6 +79,27 @@ Validate SLA configuration and associated services:
 ```bash
 python main.py --test-sla
 ```
+
+### Native SLI Collection
+
+Collect native SLA indicators:
+
+```bash
+python main.py --test-sli
+```
+
+Request multiple reporting periods:
+
+```bash
+python main.py --test-sli --periods 3
+```
+
+The collector retrieves native Zabbix SLI indicators,
+including uptime, downtime, error budget and excluded
+downtimes.
+
+Availability aggregation is not performed in this
+release.
 
 ## Security
 

@@ -5,6 +5,7 @@ import json
 import sys
 
 from pathlib import Path
+from datetime import datetime, timezone
 
 from modules.config import Config
 from modules.zabbix_api import ZabbixAPI
@@ -18,6 +19,10 @@ VERSION = (
     BASE_DIR / "VERSION"
 ).read_text().strip()
 
+
+# ========================================
+# COMMAND LINE
+# ========================================
 
 def parse_args():
 
@@ -50,6 +55,20 @@ def parse_args():
         action="store_true"
     )
 
+    group.add_argument(
+        "--test-sli",
+        action="store_true"
+    )
+
+    parser.add_argument(
+        "--periods",
+        type=int,
+        choices=range(1, 13),
+        default=1,
+        metavar="1-12",
+        help="Number of SLA reporting periods"
+    )
+
     parser.add_argument(
         "--env-file",
         default=None
@@ -57,6 +76,10 @@ def parse_args():
 
     return parser.parse_args()
 
+
+# ========================================
+# JSON OUTPUT
+# ========================================
 
 def print_json(data):
 
@@ -68,6 +91,10 @@ def print_json(data):
         )
     )
 
+
+# ========================================
+# MAIN
+# ========================================
 
 def main():
 
@@ -154,7 +181,6 @@ def main():
             )
 
             expected = config.sla_expected_services
-
             discovered = len(services)
 
             coverage_status = (
@@ -178,6 +204,93 @@ def main():
 
             return 0 if discovered == expected else 1
 
+        # ========================================
+        # TEST SLI COLLECTION
+        # ========================================
+
+        if args.test_sli:
+
+            sla = collector.get_sla()
+
+            services = collector.get_services(
+                sla["slaid"]
+            )
+
+            service_ids = [
+                service["serviceid"]
+                for service in services
+            ]
+
+            sli = collector.get_sli(
+                sla_id=sla["slaid"],
+                service_ids=service_ids,
+                periods=args.periods
+            )
+
+            expected = config.sla_expected_services
+            discovered = len(services)
+            returned = len(sli["serviceids"])
+
+            expected_ids = set(map(str, service_ids))
+
+            returned_ids = set(
+                map(str, sli["serviceids"])
+            )
+
+            missing_ids = sorted(
+                expected_ids - returned_ids
+            )
+
+            unexpected_ids = sorted(
+                returned_ids - expected_ids
+            )
+
+            coverage_status = (
+                "success"
+                if expected == discovered == returned
+                and not missing_ids
+                and not unexpected_ids
+                else "warning"
+            )
+
+            print_json({
+                "collector_version": VERSION,
+                "environment_id": config.environment_id,
+                "zabbix_version": version,
+                "collected_at": datetime.now(
+                    timezone.utc
+                ).isoformat(),
+                "collection_status": "success",
+                "sla": {
+                    "slaid": sla["slaid"],
+                    "name": sla["name"],
+                    "slo": float(sla["slo"]),
+                    "period": sla["period"],
+                    "timezone": sla["timezone"],
+                    "effective_date": sla["effective_date"]
+                },
+                "coverage": {
+                    "expected_services": expected,
+                    "discovered_services": discovered,
+                    "returned_services": returned,
+                    "requested_periods": args.periods,
+                    "returned_periods": len(
+                        sli["periods"]
+                    ),
+                    "missing_serviceids": missing_ids,
+                    "unexpected_serviceids": unexpected_ids,
+                    "coverage_status": coverage_status
+                },
+                "services": services,
+                "sli": sli
+            })
+
+            return 0 if coverage_status == "success" else 1
+
+    # ========================================
+    # CONTROLLED EXCEPTIONS
+    # ========================================
+
     except AssessmentError as error:
 
         print_json({
@@ -189,13 +302,17 @@ def main():
 
         return 1
 
+    # ========================================
+    # UNEXPECTED EXCEPTIONS
+    # ========================================
+
     except Exception as error:
 
         print_json({
             "collector_version": VERSION,
             "collection_status": "error",
             "error_type": "UNEXPECTED_ERROR",
-            "error": type(error).__name__
+            "exception": type(error).__name__
         })
 
         return 1
@@ -203,6 +320,7 @@ def main():
     finally:
 
         if api is not None:
+
             api.close()
 
 

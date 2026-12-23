@@ -2,6 +2,36 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0-alpha.2] - 2026-12-23
+
+### Added
+
+- Native SLI collection using sla.getsli.
+- Multiple reporting period support.
+- SLI response structure validation.
+- SLI matrix dimension validation.
+- Duplicate service identifier validation.
+- Service coverage consistency checks.
+- UTC collection timestamp.
+- New --test-sli command.
+- New --periods argument.
+
+### Validated
+
+- Zabbix 7.0.28.
+- Complete coverage of 20 services.
+- Single and multiple reporting periods.
+- Native uptime, downtime and error budget.
+- Historical periods without availability data.
+
+### Pending
+
+- Availability aggregation.
+- Consolidated JSON output.
+- Grafana integration.
+- Automated email reporting.
+- Automated unit tests.
+
 ## [1.0.0-alpha.1] - 2026-12-23
 
 ### Added
