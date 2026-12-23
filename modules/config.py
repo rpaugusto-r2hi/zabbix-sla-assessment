@@ -1,7 +1,6 @@
 import os
 
 from pathlib import Path
-from dotenv import load_dotenv
 
 from modules.exceptions import ConfigurationError
 
@@ -10,6 +9,59 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 class Config:
+    
+    # ========================================
+    # ENVIRONMENT FILE LOADER
+    # ========================================
+
+    @staticmethod
+    def load_env_file(env_file):
+
+        if not env_file.is_file():
+            return
+
+        try:
+
+            with env_file.open(
+                "r",
+                encoding="utf-8-sig"
+            ) as file:
+
+                for line in file:
+
+                    line = line.strip()
+
+                    if not line or line.startswith("#"):
+                        continue
+
+                    if "=" not in line:
+                        continue
+
+                    name, value = line.split("=", 1)
+
+                    name = name.strip()
+                    value = value.strip()
+
+                    if (
+                        len(value) >= 2
+                        and value[0] == value[-1]
+                        and value[0] in ("'", '"')
+                    ):
+
+                        value = value[1:-1]
+
+                    if name:
+
+                        os.environ.setdefault(
+                            name,
+                            value
+                        )
+
+        except (OSError, UnicodeError):
+
+            raise ConfigurationError(
+                "Unable to read environment file"
+            )
 
     def __init__(self, env_file=None):
 
@@ -21,10 +73,7 @@ class Config:
             else BASE_DIR / ".env"
         )
 
-        load_dotenv(
-            dotenv_path=str(self.env_file),
-            override=False
-        )
+        self.load_env_file(self.env_file)
 
         # ========================================
         # ENVIRONMENT
