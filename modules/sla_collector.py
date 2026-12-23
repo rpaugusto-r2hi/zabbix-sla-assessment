@@ -1,6 +1,7 @@
 from modules.exceptions import (
     SLANotFoundError,
-    SLAConfigurationError
+    SLAConfigurationError,
+    InvalidResponseError
 )
 
 
@@ -12,6 +13,10 @@ class SLACollector:
 
         self.api = api
         self.config = config
+
+    # ========================================
+    # SLA DISCOVERY
+    # ========================================
 
     def get_sla(self):
 
@@ -50,7 +55,9 @@ class SLACollector:
                 "SLA is disabled"
             )
 
-        service_tags = sla.get("service_tags", [])
+        service_tags = sla.get(
+            "service_tags", []
+        )
 
         expected_tag = any(
             tag.get("tag") == self.config.sla_tag_name
@@ -67,6 +74,10 @@ class SLACollector:
 
         return sla
 
+    # ========================================
+    # SERVICE DISCOVERY
+    # ========================================
+
     def get_services(self, sla_id):
 
         return self.api.call(
@@ -78,8 +89,152 @@ class SLACollector:
                     "status",
                     "created_at"
                 ],
-                "slaids": [sla_id],
+                "slaids": [str(sla_id)],
                 "selectTags": "extend",
                 "sortfield": "name"
             }
         )
+
+    # ========================================
+    # NATIVE SLI COLLECTION
+    # ========================================
+
+    def get_sli(
+        self,
+        sla_id,
+        service_ids=None,
+        periods=1
+    ):
+
+        if not 1 <= periods <= 12:
+
+            raise SLAConfigurationError(
+                "Invalid number of reporting periods"
+            )
+
+        params = {
+            "slaid": str(sla_id),
+            "periods": periods
+        }
+
+        if service_ids is not None:
+
+            if not service_ids:
+
+                raise SLAConfigurationError(
+                    "No services available for SLI collection"
+                )
+
+            params["serviceids"] = [
+                str(service_id)
+                for service_id in service_ids
+            ]
+
+        result = self.api.call(
+            "sla.getsli",
+            params
+        )
+
+        self.validate_sli_response(result)
+
+        return result
+
+    # ========================================
+    # SLI RESPONSE VALIDATION
+    # ========================================
+
+    @staticmethod
+    def validate_sli_response(result):
+
+        if not isinstance(result, dict):
+
+            raise InvalidResponseError(
+                "Invalid SLI response format"
+            )
+
+        required_fields = (
+            "periods",
+            "serviceids",
+            "sli"
+        )
+
+        for field in required_fields:
+
+            if field not in result:
+
+                raise InvalidResponseError(
+                    "Missing SLI field: {}".format(
+                        field
+                    )
+                )
+
+            if not isinstance(result[field], list):
+
+                raise InvalidResponseError(
+                    "Invalid SLI field type: {}".format(
+                        field
+                    )
+                )
+
+        periods = result["periods"]
+        service_ids = result["serviceids"]
+        sli_matrix = result["sli"]
+
+        # Validate reporting periods
+
+        if len(periods) != len(sli_matrix):
+
+            raise InvalidResponseError(
+                "SLI reporting period count mismatch"
+            )
+
+        # Validate service identifiers
+
+        if len(set(map(str, service_ids))) != len(service_ids):
+
+            raise InvalidResponseError(
+                "Duplicate SLI service identifiers"
+            )
+
+        # Validate matrix dimensions
+
+        for index, row in enumerate(sli_matrix):
+
+            if not isinstance(row, list):
+
+                raise InvalidResponseError(
+                    "Invalid SLI matrix row"
+                )
+
+            if len(row) != len(service_ids):
+
+                raise InvalidResponseError(
+                    "SLI service count mismatch "
+                    "for period {}".format(index)
+                )
+
+            for entry in row:
+
+                if not isinstance(entry, dict):
+
+                    raise InvalidResponseError(
+                        "Invalid SLI service entry"
+                    )
+
+                for field in (
+                    "uptime",
+                    "downtime",
+                    "sli",
+                    "error_budget",
+                    "excluded_downtimes"
+                ):
+
+                    if field not in entry:
+
+                        raise InvalidResponseError(
+                            "Missing SLI metric: {}".format(
+                                field
+                            )
+                        )
+
+        return True
