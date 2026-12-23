@@ -1,0 +1,1 @@
+"""Zabbix SLA Assessment automated tests."""
