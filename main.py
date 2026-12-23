@@ -11,6 +11,7 @@ from modules.config import Config
 from modules.zabbix_api import ZabbixAPI
 from modules.sla_collector import SLACollector
 from modules.exceptions import AssessmentError
+from modules.aggregator import Aggregator
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -72,6 +73,19 @@ def parse_args():
     parser.add_argument(
         "--env-file",
         default=None
+    )
+    
+    group.add_argument(
+        "--json",
+        action="store_true",
+        help="Generate consolidated SLA JSON"
+    )
+
+    parser.add_argument(
+        "--period",
+        choices=("current", "previous"),
+        default=None,
+        help="SLA reporting period"
     )
 
     return parser.parse_args()
@@ -165,6 +179,73 @@ def main():
                 "authentication": "success",
                 "connection_status": "success"
             })
+
+            return 0
+        
+        # ========================================
+        # CONSOLIDATED JSON COLLECTION
+        # ========================================
+
+        if args.json:
+
+            sla = collector.get_sla()
+
+            services = collector.get_services(
+                sla["slaid"]
+            )
+
+            service_ids = [
+                service["serviceid"]
+                for service in services
+            ]
+
+            period = (
+                args.period or config.report_period
+            )
+
+            requested_periods = max(
+                args.periods,
+                2 if period == "previous" else 1
+            )
+
+            sli = collector.get_sli(
+                sla_id=sla["slaid"],
+                service_ids=service_ids,
+                periods=requested_periods
+            )
+
+            raw_data = {
+                "collector_version": VERSION,
+                "environment_id": config.environment_id,
+                "zabbix_version": version,
+                "collected_at": datetime.now(
+                    timezone.utc
+                ).isoformat(),
+                "sla": sla,
+                "coverage": {
+                    "expected_services": (
+                        config.sla_expected_services
+                    )
+                },
+                "services": services,
+                "sli": sli
+            }
+
+            aggregator = Aggregator()
+
+            result = aggregator.build(
+                raw_data,
+                period=period
+            )
+
+            print(
+                json.dumps(
+                    result,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    allow_nan=False
+                )
+            )
 
             return 0
 

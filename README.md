@@ -10,7 +10,7 @@ The project is designed to support Grafana dashboards, automated reports and ope
 
 ## Current Version
 
-`1.0.0-alpha.2`
+`1.0.0-alpha.3`
 
 ## Implemented Features
 
@@ -30,6 +30,15 @@ The project is designed to support Grafana dashboards, automated reports and ope
 - Service identifier consistency checks
 - Native uptime and downtime indicators
 - Error budget collection
+- Weighted availability aggregation
+- Component-based availability assessment
+- Proxy environment aggregation
+- Individual service availability indicators
+- Current and previous month selection
+- Historical reporting period support
+- No-data handling
+- Consolidated JSON output
+- Automated aggregation unit tests
 
 ## Compatibility
 
@@ -100,6 +109,32 @@ downtimes.
 
 Availability aggregation is not performed in this
 release.
+
+### Consolidated JSON Output
+
+Collect current month availability:
+
+```bash
+python main.py --json
+```
+
+Collect previous month availability:
+
+```bash
+python main.py --json --period previous
+```
+
+Collect monthly availability history:
+
+```bash
+python main.py --json --periods 3
+```
+
+### Unit Tests
+
+```bash
+python -m unittest discover -v
+```
 
 ## Security
 

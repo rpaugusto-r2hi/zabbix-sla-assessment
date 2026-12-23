@@ -2,6 +2,46 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0-alpha.3] - 2026-12-23
+
+### Added
+
+- Availability aggregation module.
+- Weighted infrastructure availability calculation.
+- Component-based availability aggregation.
+- Proxy environment aggregation.
+- Individual service availability indicators.
+- Current and previous month selection.
+- Monthly availability history.
+- Consolidated JSON schema 1.0.
+- Service compliance classification.
+- No-data handling.
+- Automated aggregation unit tests.
+- New --json and --period arguments.
+
+### Changed
+
+- Standardized numeric SLO representation.
+- Standardized historical reporting structure.
+- Improved service coverage validation.
+
+### Validated
+
+- Zabbix 7.0.28.
+- Current and previous month collection.
+- Multiple reporting periods.
+- Component and environment aggregation.
+- Historical periods without availability data.
+- Aggregation unit tests.
+
+### Pending
+
+- Zabbix master and dependent items.
+- Grafana dashboard integration.
+- HTML and CSV reporting.
+- SMTP notifications.
+- Production deployment.
+
 ## [1.0.0-alpha.2] - 2026-12-23
 
 ### Added
