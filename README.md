@@ -10,7 +10,7 @@ The project is designed to support Grafana dashboards, automated reports and ope
 
 ## Current Version
 
-`1.0.0-alpha.3`
+`1.0.0-alpha.4`
 
 ## Implemented Features
 
@@ -39,6 +39,9 @@ The project is designed to support Grafana dashboards, automated reports and ope
 - No-data handling
 - Consolidated JSON output
 - Automated aggregation unit tests
+- Native environment file loading without python-dotenv
+- Parameterized Linux external script wrapper
+- Reusable Zabbix 7.0 template with a single JSON master item
 
 ## Compatibility
 
@@ -47,19 +50,21 @@ The project is designed to support Grafana dashboards, automated reports and ope
 | Zabbix 7.0 LTS | Validated |
 | Zabbix 6.0 LTS | Planned validation |
 | Python 3.6.8+ | Intended compatibility |
-| Linux | Planned production deployment |
+| Linux | Collector execution validated; full deployment validation pending |
 | Windows | Development and validation |
 
 ## Installation
 
-Create a Python virtual environment and install the dependencies:
+Create and activate a Python virtual environment before installing dependencies:
 
 ```bash
 python -m venv .venv
+# Linux
+source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-Activate the virtual environment before installing dependencies.
+On Windows PowerShell, activate with `.\.venv\Scripts\Activate.ps1` before installing dependencies.
 
 Copy `.env.example` to `.env` and configure the required environment variables.
 
@@ -107,8 +112,7 @@ The collector retrieves native Zabbix SLI indicators,
 including uptime, downtime, error budget and excluded
 downtimes.
 
-Availability aggregation is not performed in this
-release.
+This diagnostic command returns native indicators without aggregation. Use `--json` for consolidated output.
 
 ### Consolidated JSON Output
 
@@ -146,20 +150,51 @@ python -m unittest discover -v
 
 Never commit credentials, API tokens, internal infrastructure information or production configuration files.
 
+## Linux Deployment
+
+Install the project under `/opt/zabbix/zabbix-sla-assessment/`.
+Configure `.env` locally using `.env.example`. The native environment
+loader supports simple key-value assignments and quoted values; it does
+not support variable expansion or multiline values.
+
+The wrapper uses `/usr/bin/python3` by default. Ensure the selected
+interpreter has the required dependencies, or adjust the wrapper to
+point to the project's virtual environment.
+
+Copy `deployment/zabbix_sla_assessment.sh` to the configured Zabbix
+ExternalScripts directory. Use LF line endings and grant the Zabbix
+service account read and execute access. Restrict access to `.env`.
+
+## Zabbix Integration
+
+Import `templates/zabbix_sla_assessment.yaml` into Zabbix 7.0 and link
+it to a host monitored by the server or proxy running the collector.
+
+| Macro | Default |
+|---|---|
+| `{$SLA.REPORT.PERIOD}` | current |
+| `{$SLA.REPORT.PERIODS}` | 1 |
+| `{$SLA.UPDATE.INTERVAL}` | 1h |
+| `{$SLA.HISTORY}` | 30d |
+
+The template uses one External check item of type Text. No dependent
+items are required. Grafana integration will consume the JSON output.
+
+The consolidated SLI is weighted by recorded asset uptime and downtime.
+It measures ICMP reachability, not end-to-end platform functionality.
+Periods without valid data return a null SLI. Historical coverage
+before service creation is not reconstructed.
+
 ## Roadmap
 
-- Native SLI collection
-- Reporting period selection
-- Availability aggregation
-- JSON master item integration
 - Grafana dashboards
 - HTML and CSV reports
 - SMTP notifications
 - Automated scheduling
-- Production deployment
+- Extended tests and production release validation
 
 ## Project Status
 
 Active development — Alpha release.
 
-This version is intended for development and validation, not production deployment.
+This pre-release supports Linux deployment and Zabbix integration for validation. Full production qualification, Zabbix 6.0 compatibility and Grafana integration remain pending.

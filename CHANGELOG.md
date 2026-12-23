@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0-alpha.4] - 2026-12-23
+
+### Added
+
+- Native environment file loader.
+- Linux deployment support.
+- Parameterized external script wrapper.
+- Reusable Zabbix monitoring template.
+- Configurable reporting period macros.
+- Single JSON master item architecture.
+- Linux deployment documentation.
+
+### Changed
+
+- Removed python-dotenv dependency.
+- Simplified deployment requirements.
+- Standardized external script execution.
+- Simplified Zabbix data collection architecture.
+
+### Pending
+
+- Grafana dashboard integration.
+- HTML and CSV reporting.
+- SMTP notifications.
+- Production release validation.
+
 ## [1.0.0-alpha.3] - 2026-12-23
 
 ### Added

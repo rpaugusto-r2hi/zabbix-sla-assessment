@@ -1,0 +1,60 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 445bfa1a6752428cb2c18ebf20a3c0f4
+      name: 'Templates/Monitoring'
+  templates:
+    - uuid: f226140261d04f92865e297ff02fdf6c
+      template: Zabbix_SLA_Assessment_by_API
+      name: Zabbix_SLA_Assessment_by_API
+      description: |
+        Collects native Zabbix SLA indicators through the
+        Zabbix SLA Assessment external collector.
+        
+        Provides consolidated infrastructure availability,
+        SLO compliance, service coverage, component availability,
+        proxy environment metrics and historical reporting
+        periods in JSON format.
+        
+        Designed for Grafana integration and automated
+        availability reporting.
+      groups:
+        - name: 'Templates/Monitoring'
+      items:
+        - uuid: 9f4bc58c86ff49d7abd7a727da1cb8bd
+          name: 'Zabbix SLA Assessment: Raw data'
+          type: EXTERNAL
+          key: 'zabbix_sla_assessment.sh["--period","{$SLA.REPORT.PERIOD}","--periods","{$SLA.REPORT.PERIODS}"]'
+          delay: '{$SLA.UPDATE.INTERVAL}'
+          history: '{$SLA.HISTORY}'
+          value_type: TEXT
+          trends: '0'
+          description: |
+            Collects consolidated native Zabbix SLA indicators in JSON format, including infrastructure availability, SLO compliance, service coverage, component metrics, proxy environment metrics and historical periods. 
+            
+            This item provides the data source for Grafana availability dashboards.
+          tags:
+            - tag: component
+              value: sla
+            - tag: subcomponent
+              value: sla-assessment
+      tags:
+        - tag: class
+          value: software
+        - tag: scope
+          value: availability
+        - tag: target
+          value: zabbix
+      macros:
+        - macro: '{$SLA.HISTORY}'
+          value: 30d
+          description: 'Raw JSON history retention period.'
+        - macro: '{$SLA.REPORT.PERIOD}'
+          value: current
+          description: 'SLA reporting period: current or previous.'
+        - macro: '{$SLA.REPORT.PERIODS}'
+          value: '1'
+          description: 'Number of monthly reporting periods.'
+        - macro: '{$SLA.UPDATE.INTERVAL}'
+          value: 1h
+          description: 'SLA assessment collection interval.'
