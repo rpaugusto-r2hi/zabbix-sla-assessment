@@ -185,9 +185,116 @@ It measures ICMP reachability, not end-to-end platform functionality.
 Periods without valid data return a null SLI. Historical coverage
 before service creation is not reconstructed.
 
+## Grafana Integration
+
+The project includes a reusable Grafana dashboard designed
+to provide infrastructure availability, service level
+management and operational reliability indicators.
+
+### Dashboard
+
+Location:
+
+`dashboards/zabbix_platform_availability.json`
+
+### Features
+
+- Monthly SLA and SLO assessment.
+- Infrastructure component availability.
+- Proxy availability by environment.
+- Error budget assessment.
+- Exception-based service level monitoring.
+- Current ICMP infrastructure connectivity.
+- Selective connectivity status propagation.
+- Dynamic inventory and pagination.
+
+### Requirements
+
+- Grafana with Dashboard schema v2 support.
+- Grafana Zabbix datasource plugin.
+- Business Text panel 6.3.0.
+- Zabbix SLA Assessment collector.
+- SLA JSON schema version 1.0.
+
+### Installation
+
+1. Install and configure the required Grafana plugins.
+2. Import the dashboard JSON file.
+3. Select the Zabbix datasource.
+4. Validate infrastructure host groups.
+5. Validate the SLA Assessment master item.
+6. Confirm dashboard rendering and data freshness.
+
+### Host Group Structure
+
+    MONITORING/ZABBIX/FRONTEND
+    MONITORING/ZABBIX/SERVER
+    MONITORING/ZABBIX/DATABASE
+    MONITORING/ZABBIX/PROXY/<ENVIRONMENT>
+    MONITORING/GRAFANA/SERVER
+
+### Required Items
+
+Infrastructure hosts:
+
+    ICMP ping
+
+SLA collector host:
+
+    Zabbix SLA Assessment: Raw data
+
+Only one active SLA Assessment master item should be
+available within the configured collector group per
+datasource.
+
+### Connectivity Policy
+
+Monitoring Platform status:
+
+- Zabbix Server
+- Zabbix Database
+
+Zabbix Infrastructure status:
+
+- Zabbix Frontend
+- Zabbix Server
+- Zabbix Database
+
+Independent connectivity status:
+
+- Zabbix Proxies
+- Grafana Server
+
+Proxy and Grafana connectivity failures do not propagate
+to the core monitoring platform status.
+
+### Default Configuration
+
+| Parameter | Value |
+|---|---|
+| Dashboard refresh | 1 minute |
+| ICMP query window | 15 minutes |
+| ICMP freshness threshold | 5 minutes |
+| SLA query window | 24 hours |
+| SLA freshness threshold | 90 minutes |
+| Proxy pagination | 3 records |
+| Exception pagination | 5 records |
+| Error budget risk threshold | 80% |
+
+### Limitations
+
+ICMP reachability does not represent application health
+or end-to-end service availability.
+
+Grafana infrastructure connectivity is independent of
+the Zabbix infrastructure SLA scope.
+
+Error budget aggregation represents individual service
+budgets and must not be interpreted as a single platform
+downtime allowance.
+
 ## Roadmap
 
-- Grafana dashboards
 - HTML and CSV reports
 - SMTP notifications
 - Automated scheduling

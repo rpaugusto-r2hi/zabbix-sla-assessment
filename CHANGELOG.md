@@ -2,6 +2,55 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0-alpha.5] - 2026-12-24
+
+### Added
+
+- Grafana dashboard integration.
+- Monthly SLA Overview.
+- Component Availability assessment.
+- Proxy Availability by Environment.
+- Error Budget assessment.
+- Service Level Exceptions.
+- Monitoring Infrastructure Connectivity map.
+- Grafana infrastructure connectivity monitoring.
+- Dynamic asset inventory.
+- Dynamic pagination for proxy environments and service exceptions.
+
+### Changed
+
+- Introduced selective connectivity status propagation
+  based on infrastructure component criticality.
+- Standardized dashboard layout, typography and colors.
+- Improved responsive panel rendering.
+- Centralized SLA visualization through a shared dashboard
+  datasource.
+- Removed environment-specific dashboard dependencies.
+
+### Removed
+
+- Historical ICMP connectivity timeline.
+- End-to-end connectivity indicators based exclusively on ICMP.
+- Hardcoded infrastructure inventory.
+- Customer-specific branding and identifiers.
+
+### Compatibility
+
+- SLA JSON schema 1.0.
+- Grafana Dashboard schema v2.
+- Business Text panel 6.3.0.
+- Existing alpha.4 collector integration.
+
+### Known Limitations
+
+- ICMP monitoring represents network reachability only.
+- Dynamic inventory cannot identify assets completely absent
+  from the datasource.
+- Error budget behavior under real downtime scenarios
+  requires additional validation.
+- Dashboard rendering and pagination require validation
+  in the target Grafana environment.
+
 ## [1.0.0-alpha.4] - 2026-12-23
 
 ### Added

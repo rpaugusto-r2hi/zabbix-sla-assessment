@@ -1,0 +1,1212 @@
+{
+  "apiVersion": "dashboard.grafana.app/v2",
+  "kind": "Dashboard",
+  "metadata": {
+    "name": "zabbix-platform-availability"
+  },
+  "spec": {
+    "annotations": [
+      {
+        "kind": "AnnotationQuery",
+        "spec": {
+          "builtIn": true,
+          "enable": true,
+          "hide": true,
+          "iconColor": "rgba(0, 211, 255, 1)",
+          "name": "Annotations & Alerts",
+          "query": {
+            "datasource": {
+              "name": "-- Grafana --"
+            },
+            "group": "grafana",
+            "kind": "DataQuery",
+            "spec": {},
+            "version": "v0"
+          }
+        }
+      }
+    ],
+    "cursorSync": "Off",
+    "description": "Monthly native Zabbix ICMP SLA assessment, component and proxy availability, service error budgets, exceptions and current monitoring infrastructure reachability. ICMP measures network reachability, not application availability.",
+    "editable": true,
+    "elements": {
+      "panel-10": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "-- Dashboard --"
+                      },
+                      "group": "datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "panelId": 7
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {
+                "hideTimeOverride": true,
+                "interval": "1h",
+                "timeFrom": "24h"
+              },
+              "transformations": []
+            }
+          },
+          "description": "Provides an assessment of remaining service error budgets, budget consumption and services at risk\nof exhausting their availability allowance.\nBased on native Zabbix SLA indicators and individual ICMP service availability measurements.",
+          "id": 10,
+          "links": [],
+          "title": "Error Budget",
+          "transparent": true,
+          "vizConfig": {
+            "group": "marcusolsson-dynamictext-panel",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "afterRender": "const root = context.element?.matches?.(\".zsa-error-budget\")\n  ? context.element\n  : context.element?.querySelector(\".zsa-error-budget\");\n\nif (!root) return;\n\nconst header = root.querySelector(\".budget-context\");\nconst kpis = root.querySelector(\".budget-kpis\");\nconst progress = root.querySelector(\".budget-progress\");\nconst distribution = root.querySelector(\".budget-distribution\");\nconst footer = root.querySelector(\".budget-footer\");\n\nif (!header || !kpis || !progress || !distribution || !footer) return;\n\n// ======================================================\n// CONFIGURATION\n// ======================================================\n\nconst MAX_AGE = 90 * 60 * 1000;\nconst RISK_THRESHOLD = 80;\n\n// ======================================================\n// JSON DATA EXTRACTION\n// ======================================================\n\nfunction getSLAData() {\n\n  const candidates = [];\n\n  const read = (values, index) =>\n    typeof values?.get === \"function\"\n      ? values.get(index)\n      : values?.[index];\n\n  function register(raw, time) {\n\n    if (raw == null) return;\n\n    try {\n\n      let parsed = raw;\n\n      if (typeof raw === \"string\") {\n\n        try {\n\n          parsed = JSON.parse(raw);\n\n        } catch {\n\n          const decoder = document.createElement(\"textarea\");\n\n          decoder.innerHTML = raw;\n\n          parsed = JSON.parse(decoder.value);\n        }\n      }\n\n      if (!parsed || typeof parsed !== \"object\") return;\n\n      if (!parsed.metadata && !parsed.collection_status) return;\n\n      candidates.push({\n        timestamp:\n          Number(time) ||\n          Date.parse(parsed.metadata?.collected_at) ||\n          0,\n        data: parsed\n      });\n\n    } catch (error) {\n\n      console.warn(\"SLA JSON parsing error:\", error.message);\n    }\n  }\n\n  const frames =\n    context.panelData?.series ??\n    context.panel?.data?.series ??\n    [];\n\n  for (const frame of frames) {\n\n    const fields = frame.fields ?? [];\n\n    const timeField = fields.find(\n      field =>\n        field.type === \"time\" ||\n        field.name === \"Time\"\n    );\n\n    for (const field of fields) {\n\n      if (field === timeField) continue;\n\n      if (\n        field.type !== \"string\" &&\n        field.name !== \"Value\" &&\n        field.name !== \"Last *\" &&\n        field.name !== \"Last\"\n      ) continue;\n\n      const length =\n        field.values?.length ??\n        frame.length ??\n        0;\n\n      for (let i = 0; i < length; i++) {\n\n        register(\n          read(field.values, i),\n          read(timeField?.values, i)\n        );\n      }\n    }\n  }\n\n  if (!candidates.length) {\n\n    const source =\n      context.data?.data ??\n      context.data ??\n      [];\n\n    const rows = Array.isArray(source)\n      ? source.flat(Infinity)\n      : [source];\n\n    for (const row of rows) {\n\n      if (!row || typeof row !== \"object\") continue;\n\n      register(\n        row.Value ??\n        row[\"Last *\"] ??\n        row.Last ??\n        row[\"Zabbix SLA Assessment: Raw data\"],\n        row.Time\n      );\n    }\n  }\n\n  candidates.sort(\n    (a, b) => b.timestamp - a.timestamp\n  );\n\n  return candidates[0]?.data ?? null;\n}\n\n// ======================================================\n// FORMATTERS\n// ======================================================\n\nfunction number(value) {\n\n  if (\n    value === null ||\n    value === undefined ||\n    value === \"\"\n  ) return null;\n\n  const result = Number(value);\n\n  return Number.isFinite(result)\n    ? result\n    : null;\n}\n\nfunction percentage(value) {\n\n  const result = number(value);\n\n  return result === null\n    ? \"N/A\"\n    : `${result.toFixed(2)}%`;\n}\n\nfunction duration(value) {\n\n  const result = number(value);\n\n  if (result === null) return \"N/A\";\n\n  const sign = result < 0 ? \"-\" : \"\";\n\n  const seconds = Math.floor(Math.abs(result));\n\n  const days = Math.floor(seconds / 86400);\n  const hours = Math.floor((seconds % 86400) / 3600);\n  const minutes = Math.floor((seconds % 3600) / 60);\n  const remaining = seconds % 60;\n\n  const formatted = [\n    days ? `${days}d` : \"\",\n    hours ? `${hours}h` : \"\",\n    minutes ? `${minutes}m` : \"\",\n    remaining ? `${remaining}s` : \"\"\n  ].filter(Boolean).join(\" \") || \"0s\";\n\n  return sign + formatted;\n}\n\nfunction escapeHTML(value) {\n\n  return String(value ?? \"\")\n    .replace(/&/g, \"&amp;\")\n    .replace(/</g, \"&lt;\")\n    .replace(/>/g, \"&gt;\")\n    .replace(/\"/g, \"&quot;\")\n    .replace(/'/g, \"&#39;\");\n}\n\n// ======================================================\n// DATA VALIDATION\n// ======================================================\n\nconst data = getSLAData();\n\nif (\n  !data ||\n  data.metadata?.schema_version !== \"1.0\" ||\n  data.metadata?.collection_status === \"error\" ||\n  data.collection_status === \"error\" ||\n  !Array.isArray(data.services) ||\n  !data.sla\n) {\n\n  header.textContent = \"SLA data unavailable\";\n  kpis.textContent = \"No valid error budget data\";\n  progress.textContent = \"\";\n  distribution.textContent = \"\";\n  footer.textContent = \"\";\n\n  return;\n}\n\nconst slo = number(data.sla.slo);\n\nconst collectedAt = Date.parse(\n  data.metadata.collected_at\n);\n\nconst age = Date.now() - collectedAt;\n\nconst stale =\n  !Number.isFinite(collectedAt) ||\n  age > MAX_AGE ||\n  age < -300000;\n\n// ======================================================\n// SERVICE ERROR BUDGET\n// ======================================================\n\nconst services = data.services.map(service => {\n\n  const remaining = number(\n    service.error_budget_seconds\n  );\n\n  const downtime = number(\n    service.downtime_seconds\n  );\n\n  const sli = number(service.sli);\n\n  const totalBudget =\n    remaining !== null &&\n      downtime !== null\n      ? remaining + downtime\n      : null;\n\n  const valid =\n    remaining !== null &&\n    downtime !== null &&\n    downtime >= 0 &&\n    sli !== null &&\n    totalBudget !== null &&\n    totalBudget > 0 &&\n    service.compliance_status !== \"NO_DATA\";\n\n  const consumed = valid\n    ? downtime / totalBudget * 100\n    : null;\n\n  let state = \"unknown\";\n\n  if (valid) {\n\n    if (remaining <= 0 || consumed >= 100) {\n\n      state = \"exhausted\";\n\n    } else if (consumed >= RISK_THRESHOLD) {\n\n      state = \"risk\";\n\n    } else {\n\n      state = \"healthy\";\n    }\n  }\n\n  return {\n    name: service.name,\n    component: service.component,\n    remaining,\n    downtime,\n    totalBudget,\n    consumed,\n    valid,\n    state\n  };\n});\n\n// ======================================================\n// CONSOLIDATED METRICS\n// ======================================================\n\nconst validServices = services.filter(\n  service => service.valid\n);\n\nconst expected = number(\n  data.summary?.expected_services\n);\n\nconst totalServices = services.length;\n\nconst healthy = services.filter(\n  service => service.state === \"healthy\"\n).length;\n\nconst atRisk = services.filter(\n  service => service.state === \"risk\"\n).length;\n\nconst exhausted = services.filter(\n  service => service.state === \"exhausted\"\n).length;\n\nconst unknown = services.filter(\n  service => service.state === \"unknown\"\n).length;\n\nconst remainingBudget = validServices.length\n  ? validServices.reduce(\n    (sum, service) => sum + service.remaining,\n    0\n  )\n  : null;\n\nconst totalBudget = validServices.length\n  ? validServices.reduce(\n    (sum, service) => sum + service.totalBudget,\n    0\n  )\n  : null;\n\nconst consumedBudget = validServices.length\n  ? validServices.reduce(\n    (sum, service) => sum + service.downtime,\n    0\n  )\n  : null;\n\nconst consumedRatio =\n  totalBudget !== null && totalBudget > 0\n    ? consumedBudget / totalBudget * 100\n    : null;\n\nconst remainingRatio = consumedRatio !== null\n  ? 100 - consumedRatio\n  : null;\n\nconst partialCoverage =\n  unknown > 0 ||\n  expected === null ||\n  totalServices !== expected ||\n  data.metadata.collection_status !== \"success\";\n\n// ======================================================\n// STATUS CLASSIFICATION\n// ======================================================\n\nlet state = \"success\";\nlet status = \"Within error budget\";\n\nif (!validServices.length) {\n\n  state = \"unknown\";\n  status = \"No valid budget data\";\n\n} else if (stale) {\n\n  state = \"warning\";\n  status = \"Stale collection\";\n\n} else if (exhausted > 0) {\n\n  state = \"error\";\n  status = `${exhausted} exhausted service(s)`;\n\n} else if (atRisk > 0) {\n\n  state = \"warning\";\n  status = `${atRisk} service(s) at risk`;\n\n} else if (partialCoverage) {\n\n  state = \"warning\";\n  status = \"Partial budget coverage\";\n}\n\n// ======================================================\n// REPORTING CONTEXT\n// ======================================================\n\nheader.innerHTML = `\n<div>\n    ${escapeHTML(data.period?.reference ?? \"N/A\")}\n    ${data.period?.partial ? \" · Partial period\" : \"\"}\n</div>\n<div>\n    Monthly SLO: ${percentage(slo)}\n</div>\n`;\n\n// ======================================================\n// KPI RENDERING\n// ======================================================\n\nconst metrics = [\n\n  {\n    label: \"Budget Remaining\",\n    value: duration(remainingBudget),\n    state,\n    description: \"Accumulated service budget\"\n  },\n\n  {\n    label: \"Budget Consumed\",\n    value: percentage(consumedRatio),\n    state,\n    description: \"Observed downtime\"\n  },\n\n  {\n    label: \"Services at Risk\",\n    value: validServices.length\n      ? `${atRisk + exhausted} / ${totalServices}`\n      : \"N/A\",\n    state,\n    description: `Consumption ≥ ${RISK_THRESHOLD}%`\n  }\n];\n\nkpis.innerHTML = metrics.map(metric => `\n<div class=\"budget-kpi\">\n\n    <div class=\"budget-label\">\n        ${escapeHTML(metric.label)}\n    </div>\n\n    <div class=\"budget-value sla-${metric.state}\">\n        ${escapeHTML(metric.value)}\n    </div>\n\n    <div class=\"budget-description\">\n        ${escapeHTML(metric.description)}\n    </div>\n\n</div>\n`).join(\"\");\n\n// ======================================================\n// BUDGET PROGRESS\n// ======================================================\n\nconst remainingWidth = remainingRatio === null\n  ? 0\n  : Math.max(0, Math.min(100, remainingRatio));\n\nconst consumedWidth = consumedRatio === null\n  ? 0\n  : Math.max(0, Math.min(100, consumedRatio));\n\nprogress.innerHTML = `\n<div class=\"budget-row\">\n\n    <span>Remaining budget</span>\n\n    <strong class=\"sla-${state}\">\n        ${percentage(remainingRatio)}\n    </strong>\n\n</div>\n\n<div class=\"budget-track\">\n\n    <div class=\"budget-bar sla-success\"\n         style=\"width:${remainingWidth}%\">\n    </div>\n\n    <div class=\"budget-bar sla-error\"\n         style=\"width:${consumedWidth}%\">\n    </div>\n\n</div>\n`;\n\n// ======================================================\n// SERVICE DISTRIBUTION\n// ======================================================\n\nconst counters = [\n\n  {\n    label: \"Within Budget\",\n    value: healthy,\n    state: \"success\"\n  },\n\n  {\n    label: \"At Risk\",\n    value: atRisk,\n    state: atRisk > 0\n      ? \"warning\"\n      : \"neutral\"\n  },\n\n  {\n    label: \"Exhausted\",\n    value: exhausted,\n    state: exhausted > 0\n      ? \"error\"\n      : \"neutral\"\n  },\n\n  {\n    label: \"Unknown\",\n    value: unknown,\n    state: \"unknown\"\n  }\n];\n\ndistribution.innerHTML = counters.map(counter => `\n<div class=\"budget-counter\">\n\n    <div class=\"budget-counter-value sla-${counter.state}\">\n        ${counter.value}\n    </div>\n\n    <div class=\"budget-label\">\n        ${counter.label}\n    </div>\n\n</div>\n`).join(\"\");\n\n// ======================================================\n// FOOTER\n// ======================================================\n\nfooter.innerHTML = `\n<div class=\"sla-${state}\">\n    ● ${escapeHTML(status)}\n</div>\n\n<div>\n    Coverage: ${validServices.length} / ${expected ?? \"N/A\"}\n</div>\n`;\n\n",
+                "content": "<div class=\"zsa-error-budget\">\n  <div class=\"budget-context\"></div>\n  <div class=\"budget-kpis\"></div>\n  <div class=\"budget-progress\"></div>\n  <div class=\"budget-distribution\"></div>\n  <div class=\"budget-footer\"></div>\n</div>",
+                "contentPartials": [],
+                "defaultContent": "<div class=\"zsa-error-budget\">\n  <div class=\"budget-context\">Error Budget Assessment</div>\n  <div class=\"budget-kpis\">Waiting for data...</div>\n  <div class=\"budget-progress\"></div>\n  <div class=\"budget-distribution\"></div>\n  <div class=\"budget-footer\"></div>\n</div>",
+                "editor": {
+                  "format": "auto",
+                  "language": "html"
+                },
+                "editors": [
+                  "styles",
+                  "afterRender"
+                ],
+                "externalStyles": [],
+                "helpers": "",
+                "renderMode": "data",
+                "styles": ".zsa-error-budget {\n    --sla-green: rgb(34, 160, 107);\n    --sla-yellow: rgb(234, 179, 8);\n    --sla-red: rgb(239, 68, 68);\n    --sla-gray: rgb(148, 163, 184);\n    --sla-border: rgba(148, 163, 184, 0.25);\n    --sla-surface: rgba(148, 163, 184, 0.04);\n\n    width: 100%;\n    padding: 8px;\n    box-sizing: border-box;\n    font-family: inherit;\n}\n\n.zsa-error-budget * {\n    box-sizing: border-box;\n}\n\n.zsa-error-budget .budget-context {\n    display: flex;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 8px;\n    font-size: 12px;\n    opacity: 0.8;\n    margin-bottom: 12px;\n}\n\n.zsa-error-budget .budget-kpis {\n    display: grid;\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n    gap: 8px;\n}\n\n.zsa-error-budget .budget-kpi {\n    min-width: 0;\n    padding: 12px;\n    border: 1px solid var(--sla-border);\n    border-radius: 7px;\n    background: var(--sla-surface);\n}\n\n.zsa-error-budget .budget-label {\n    font-size: 11px;\n    opacity: 0.75;\n}\n\n.zsa-error-budget .budget-value {\n    font-size: clamp(20px, 2vw, 27px);\n    font-weight: 600;\n    margin: 8px 0;\n    white-space: nowrap;\n}\n\n.zsa-error-budget .budget-description {\n    font-size: 10px;\n    opacity: 0.65;\n}\n\n.zsa-error-budget .budget-progress {\n    margin: 16px 0;\n}\n\n.zsa-error-budget .budget-row {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    gap: 8px;\n    font-size: 12px;\n}\n\n.zsa-error-budget .budget-track {\n    display: flex;\n    height: 10px;\n    margin-top: 8px;\n    background: rgba(148, 163, 184, 0.15);\n    border-radius: 5px;\n    overflow: hidden;\n}\n\n.zsa-error-budget .budget-bar {\n    height: 100%;\n    background: currentColor;\n}\n\n.zsa-error-budget .budget-distribution {\n    display: grid;\n    grid-template-columns: repeat(4, minmax(0, 1fr));\n    gap: 8px;\n    padding: 12px 0;\n    border-top: 1px solid var(--sla-border);\n    border-bottom: 1px solid var(--sla-border);\n}\n\n.zsa-error-budget .budget-counter {\n    text-align: center;\n}\n\n.zsa-error-budget .budget-counter-value {\n    font-size: 23px;\n    font-weight: 600;\n    margin-bottom: 5px;\n}\n\n.zsa-error-budget .budget-footer {\n    display: flex;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 8px;\n    font-size: 11px;\n    margin-top: 12px;\n}\n\n.zsa-error-budget .sla-success {\n    color: var(--sla-green);\n}\n\n.zsa-error-budget .sla-warning {\n    color: var(--sla-yellow);\n}\n\n.zsa-error-budget .sla-error {\n    color: var(--sla-red);\n}\n\n.zsa-error-budget .sla-unknown {\n    color: var(--sla-gray);\n}\n\n.zsa-error-budget .sla-neutral {\n    color: inherit;\n}\n\n/* FINAL LAYOUT ADJUSTMENTS */\n\n.zsa-error-budget {\n    padding: 6px;\n    container-type: inline-size;\n}\n\n.zsa-error-budget .budget-context {\n    font-size: 11px;\n    margin-bottom: 8px;\n}\n\n.zsa-error-budget .budget-kpi {\n    padding: 8px;\n}\n\n.zsa-error-budget .budget-value {\n    font-size: 26px;\n    margin: 5px 0;\n    white-space: normal;\n    overflow-wrap: anywhere;\n}\n\n.zsa-error-budget .budget-description {\n    font-size: 10px;\n}\n\n.zsa-error-budget .budget-progress {\n    margin: 10px 0;\n}\n\n.zsa-error-budget .budget-track {\n    height: 7px;\n    margin-top: 5px;\n}\n\n.zsa-error-budget .budget-distribution {\n    padding: 8px 0;\n}\n\n.zsa-error-budget .budget-counter-value {\n    font-size: 22px;\n    margin-bottom: 3px;\n}\n\n.zsa-error-budget .budget-footer {\n    margin-top: 8px;\n    font-size: 10px;\n}\n\n@container (max-width: 550px) {\n    .zsa-error-budget .budget-value {\n        font-size: 20px;\n    }\n\n    .zsa-error-budget .budget-kpi {\n        padding: 6px;\n    }\n}",
+                "wrap": false
+              }
+            },
+            "version": "6.3.0"
+          }
+        }
+      },
+      "panel-11": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "-- Dashboard --"
+                      },
+                      "group": "datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "panelId": 7
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {
+                "hideTimeOverride": true,
+                "interval": "1h",
+                "timeFrom": "24h"
+              },
+              "transformations": []
+            }
+          },
+          "description": "Highlights infrastructure services requiring attention due to SLO violations, error budget exhaustion,\nbudget consumption risk or missing availability data.\nProvides exception-based visibility to support proactive service level management.",
+          "id": 11,
+          "links": [],
+          "title": "Service Level Exceptions",
+          "transparent": true,
+          "vizConfig": {
+            "group": "marcusolsson-dynamictext-panel",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "afterRender": "const root = context.element?.matches?.(\".zsa-sla-exceptions\")\n  ? context.element\n  : context.element?.querySelector(\".zsa-sla-exceptions\");\n\nif (!root) return;\n\nconst header = root.querySelector(\".exceptions-context\");\nconst summary = root.querySelector(\".exceptions-summary\");\nconst content = root.querySelector(\".exceptions-content\");\nconst footer = root.querySelector(\".exceptions-footer\");\n\nconst paginationElement =\n  root.querySelector(\".exceptions-pagination\");\n\nif (!paginationElement) return;\n\nif (!header || !summary || !content || !footer) return;\n\n// ======================================================\n// CONFIGURATION\n// ======================================================\n\nconst MAX_AGE = 90 * 60 * 1000;\nconst RISK_THRESHOLD = 80;\nconst PAGE_SIZE = 5;\n\n// ======================================================\n// JSON DATA EXTRACTION\n// ======================================================\n\nfunction getSLAData() {\n\n  const candidates = [];\n\n  const read = (values, index) =>\n    typeof values?.get === \"function\"\n      ? values.get(index)\n      : values?.[index];\n\n  function register(raw, time) {\n\n    if (raw == null) return;\n\n    try {\n\n      let parsed = raw;\n\n      if (typeof raw === \"string\") {\n\n        try {\n\n          parsed = JSON.parse(raw);\n\n        } catch {\n\n          const decoder =\n            document.createElement(\"textarea\");\n\n          decoder.innerHTML = raw;\n\n          parsed = JSON.parse(decoder.value);\n        }\n      }\n\n      if (!parsed || typeof parsed !== \"object\") return;\n\n      if (!parsed.metadata && !parsed.collection_status) return;\n\n      candidates.push({\n        timestamp:\n          Number(time) ||\n          Date.parse(parsed.metadata?.collected_at) ||\n          0,\n        data: parsed\n      });\n\n    } catch (error) {\n\n      console.warn(\n        \"SLA JSON parsing error:\",\n        error.message\n      );\n    }\n  }\n\n  const frames =\n    context.panelData?.series ??\n    context.panel?.data?.series ??\n    [];\n\n  for (const frame of frames) {\n\n    const fields = frame.fields ?? [];\n\n    const timeField = fields.find(\n      field =>\n        field.type === \"time\" ||\n        field.name === \"Time\"\n    );\n\n    for (const field of fields) {\n\n      if (field === timeField) continue;\n\n      if (\n        field.type !== \"string\" &&\n        field.name !== \"Value\" &&\n        field.name !== \"Last *\" &&\n        field.name !== \"Last\"\n      ) continue;\n\n      const length =\n        field.values?.length ??\n        frame.length ??\n        0;\n\n      for (let i = 0; i < length; i++) {\n\n        register(\n          read(field.values, i),\n          read(timeField?.values, i)\n        );\n      }\n    }\n  }\n\n  if (!candidates.length) {\n\n    const source =\n      context.data?.data ??\n      context.data ??\n      [];\n\n    const rows = Array.isArray(source)\n      ? source.flat(Infinity)\n      : [source];\n\n    for (const row of rows) {\n\n      if (!row || typeof row !== \"object\") continue;\n\n      register(\n        row.Value ??\n        row[\"Last *\"] ??\n        row.Last ??\n        row[\"Zabbix SLA Assessment: Raw data\"],\n        row.Time\n      );\n    }\n  }\n\n  candidates.sort(\n    (a, b) => b.timestamp - a.timestamp\n  );\n\n  return candidates[0]?.data ?? null;\n}\n\n// ======================================================\n// FORMATTERS\n// ======================================================\n\nfunction number(value) {\n\n  if (\n    value === null ||\n    value === undefined ||\n    value === \"\"\n  ) return null;\n\n  const result = Number(value);\n\n  return Number.isFinite(result)\n    ? result\n    : null;\n}\n\nfunction percentage(value) {\n\n  const result = number(value);\n\n  return result === null\n    ? \"N/A\"\n    : `${result.toFixed(2)}%`;\n}\n\nfunction duration(value) {\n\n  const result = number(value);\n\n  if (result === null) return \"N/A\";\n\n  const sign = result < 0 ? \"-\" : \"\";\n\n  const seconds = Math.floor(Math.abs(result));\n\n  const days = Math.floor(seconds / 86400);\n  const hours = Math.floor((seconds % 86400) / 3600);\n  const minutes = Math.floor((seconds % 3600) / 60);\n  const remaining = seconds % 60;\n\n  return sign + ([\n    days ? `${days}d` : \"\",\n    hours ? `${hours}h` : \"\",\n    minutes ? `${minutes}m` : \"\",\n    remaining ? `${remaining}s` : \"\"\n  ].filter(Boolean).join(\" \") || \"0s\");\n}\n\nfunction escapeHTML(value) {\n\n  return String(value ?? \"\")\n    .replace(/&/g, \"&amp;\")\n    .replace(/</g, \"&lt;\")\n    .replace(/>/g, \"&gt;\")\n    .replace(/\"/g, \"&quot;\")\n    .replace(/'/g, \"&#39;\");\n}\n\n// ======================================================\n// DATA VALIDATION\n// ======================================================\n\nconst data = getSLAData();\n\nif (\n  !data ||\n  data.metadata?.schema_version !== \"1.0\" ||\n  data.metadata?.collection_status === \"error\" ||\n  data.collection_status === \"error\" ||\n  !Array.isArray(data.services) ||\n  !data.sla ||\n  number(data.sla.slo) === null\n) {\n\n  header.textContent = \"SLA data unavailable\";\n  summary.textContent = \"\";\n  content.textContent = \"No valid service level data\";\n  footer.textContent = \"\";\n  paginationElement.innerHTML = \"\";\n\n  return;\n}\n\nconst slo = number(data.sla.slo);\n\nconst collectedAt = Date.parse(\n  data.metadata.collected_at\n);\n\nconst age = Date.now() - collectedAt;\n\nconst stale =\n  !Number.isFinite(collectedAt) ||\n  age > MAX_AGE ||\n  age < -300000;\n\n// ======================================================\n// SERVICE CLASSIFICATION\n// ======================================================\n\nconst services = data.services.map(service => {\n\n  const sli = number(service.sli);\n\n  const remaining = number(\n    service.error_budget_seconds\n  );\n\n  const downtime = number(\n    service.downtime_seconds\n  );\n\n  const compliance = String(\n    service.compliance_status ?? \"\"\n  ).toUpperCase();\n\n  const totalBudget =\n    remaining !== null &&\n      downtime !== null\n      ? remaining + downtime\n      : null;\n\n  const consumed =\n    totalBudget !== null &&\n      totalBudget > 0 &&\n      downtime !== null &&\n      downtime >= 0\n      ? downtime / totalBudget * 100\n      : null;\n\n  let state = \"healthy\";\n  let label = \"Within SLO\";\n  let severity = 0;\n\n  if (\n    sli === null ||\n    compliance === \"NO_DATA\"\n  ) {\n\n    state = \"unknown\";\n    label = \"No Data\";\n    severity = 2;\n\n  } else if (\n    sli < slo ||\n    compliance === \"NON_COMPLIANT\"\n  ) {\n\n    state = \"error\";\n    label = \"Below SLO\";\n    severity = 5;\n\n  } else if (\n    remaining !== null &&\n    remaining < 0\n  ) {\n\n    state = \"error\";\n    label = \"Budget Exhausted\";\n    severity = 4;\n\n  } else if (\n    remaining === null ||\n    consumed === null\n  ) {\n\n    state = \"unknown\";\n    label = \"Budget Unknown\";\n    severity = 2;\n\n  } else if (\n    remaining === 0 ||\n    consumed >= 100\n  ) {\n\n    state = \"error\";\n    label = \"Budget Exhausted\";\n    severity = 4;\n\n  } else if (\n    consumed >= RISK_THRESHOLD\n  ) {\n\n    state = \"warning\";\n    label = \"Budget at Risk\";\n    severity = 3;\n  }\n\n  return {\n    name: service.name,\n    component: service.component,\n    environment: service.environment,\n    sli,\n    remaining,\n    downtime,\n    consumed,\n    state,\n    label,\n    severity\n  };\n});\n\n// ======================================================\n// EXCEPTION INVENTORY\n// ======================================================\n\nconst exceptions = services.filter(\n  service => service.state !== \"healthy\"\n);\n\nexceptions.sort((a, b) =>\n\n  b.severity - a.severity ||\n\n  (a.sli ?? Infinity) -\n  (b.sli ?? Infinity) ||\n\n  (a.remaining ?? Infinity) -\n  (b.remaining ?? Infinity) ||\n\n  String(a.name).localeCompare(String(b.name))\n);\n\nconst belowSLO = services.filter(\n  service => service.label === \"Below SLO\"\n).length;\n\nconst exhausted = services.filter(\n  service => service.label === \"Budget Exhausted\"\n).length;\n\nconst atRisk = services.filter(\n  service => service.state === \"warning\"\n).length;\n\nconst unknown = services.filter(\n  service => service.state === \"unknown\"\n).length;\n\nconst healthy = services.filter(\n  service => service.state === \"healthy\"\n).length;\n\nconst expected = number(\n  data.summary?.expected_services\n);\n\nconst valid = number(\n  data.summary?.valid_services\n);\n\nconst coverage = number(\n  data.summary?.coverage_ratio\n);\n\nconst partialCoverage =\n  expected === null ||\n  services.length !== expected ||\n  valid !== expected ||\n  coverage !== 100 ||\n  data.metadata.collection_status !== \"success\";\n\nconst complete =\n  !stale &&\n  !partialCoverage &&\n  services.length > 0 &&\n  unknown === 0;\n\n// ======================================================\n// REPORTING CONTEXT\n// ======================================================\n\nheader.innerHTML = `\n<div>\n    ${escapeHTML(data.period?.reference ?? \"N/A\")}\n    ${data.period?.partial ? \" · Partial period\" : \"\"}\n</div>\n<div>\n    SLO: ${percentage(slo)}\n</div>\n`;\n\n// ======================================================\n// SUMMARY KPIs\n// ======================================================\n\nconst metrics = [\n\n  {\n    label: \"Critical Exceptions\",\n    value: belowSLO + exhausted,\n    state: belowSLO + exhausted > 0\n      ? \"error\"\n      : \"neutral\"\n  },\n\n  {\n    label: \"Budget at Risk\",\n    value: atRisk,\n    state: atRisk > 0\n      ? \"warning\"\n      : \"neutral\"\n  },\n\n  {\n    label: \"Unknown\",\n    value: unknown,\n    state: \"unknown\"\n  }\n];\n\nsummary.innerHTML = metrics.map(metric => `\n<div class=\"exception-kpi\">\n\n    <div class=\"exception-label\">\n        ${metric.label}\n    </div>\n\n    <div class=\"exception-value sla-${stale\n    ? \"unknown\"\n    : metric.state}\">\n        ${metric.value}\n    </div>\n\n</div>\n`).join(\"\");\n\n// ======================================================\n// EXCEPTION PAGINATION\n// ======================================================\n\nconst totalRecords = exceptions.length;\n\nconst totalPages = Math.max(\n  1,\n  Math.ceil(totalRecords / PAGE_SIZE)\n);\n\nconst previousPage = Number(\n  root.dataset.exceptionsPage ?? 0\n);\n\nlet currentPage = Math.max(\n  0,\n  Math.min(\n    totalPages - 1,\n    Number.isFinite(previousPage)\n      ? Math.floor(previousPage)\n      : 0\n  )\n);\n\n// ======================================================\n// EMPTY STATE\n// ======================================================\n\nfunction renderEmptyState() {\n\n  paginationElement.innerHTML = \"\";\n\n  if (complete) {\n\n    content.innerHTML = `\n<div class=\"exceptions-empty\">\n\n    <svg class=\"exceptions-icon sla-success\"\n         viewBox=\"0 0 24 24\"\n         fill=\"none\"\n         stroke=\"currentColor\"\n         stroke-width=\"1.5\">\n\n        <path d=\"M12 2 L21 6 V11\n                 C21 17 17 21 12 23\n                 C7 21 3 17 3 11 V6 Z\"/>\n\n        <path d=\"M8 12 L11 15 L16 9\"/>\n\n    </svg>\n\n    <div class=\"exceptions-title sla-success\">\n        No service level exceptions\n    </div>\n\n    <div class=\"exceptions-description\">\n        All ${healthy} services are within SLO and budget.\n    </div>\n\n</div>\n`;\n\n  } else {\n\n    content.innerHTML = `\n<div class=\"exceptions-empty\">\n\n    <div class=\"exceptions-title sla-warning\">\n        Assessment incomplete\n    </div>\n\n    <div class=\"exceptions-description\">\n        ${stale\n        ? \"SLA collection is outdated.\"\n        : \"Service coverage is incomplete.\"}\n    </div>\n\n</div>\n`;\n  }\n}\n\n// ======================================================\n// EXCEPTION ROW\n// ======================================================\n\nfunction renderException(service) {\n\n  const tooltip = [\n\n    `Environment: ${service.environment ?? \"N/A\"}`,\n\n    `Downtime: ${duration(service.downtime)}`,\n\n    `Budget consumed: ${percentage(service.consumed)}`\n\n  ].join(\" | \");\n\n  return `\n<tr title=\"${escapeHTML(tooltip)}\">\n\n    <td>\n\n        <div class=\"exception-asset\">\n            ${escapeHTML(service.name)}\n        </div>\n\n        <div class=\"exception-component\">\n            ${escapeHTML(\n    String(service.component ?? \"Unknown\")\n      .toUpperCase()\n  )}\n        </div>\n\n    </td>\n\n    <td class=\"sla-${service.state}\">\n        ${percentage(service.sli)}\n    </td>\n\n    <td>\n        ${duration(service.remaining)}\n    </td>\n\n    <td class=\"exception-status sla-${service.state}\">\n        ● ${service.label}\n    </td>\n\n</tr>\n`;\n}\n\n// ======================================================\n// PAGE RENDERING\n// ======================================================\n\nfunction renderPage() {\n\n  root.dataset.exceptionsPage = String(currentPage);\n\n  if (totalRecords === 0) {\n\n    renderEmptyState();\n\n    return;\n  }\n\n  const start = currentPage * PAGE_SIZE;\n\n  const end = Math.min(\n    start + PAGE_SIZE,\n    totalRecords\n  );\n\n  const visible = exceptions.slice(start, end);\n\n  const rows = visible\n    .map(renderException)\n    .join(\"\");\n\n  content.innerHTML = `\n<table class=\"exceptions-table\">\n\n    <thead>\n\n        <tr>\n            <th>Asset</th>\n            <th>SLI</th>\n            <th>Budget Left</th>\n            <th>Status</th>\n        </tr>\n\n    </thead>\n\n    <tbody>\n        ${rows}\n    </tbody>\n\n</table>\n`;\n\n  if (totalPages <= 1) {\n\n    paginationElement.innerHTML = \"\";\n\n    return;\n  }\n\n  paginationElement.innerHTML = `\n<button type=\"button\"\n        class=\"pagination-button\"\n        data-action=\"previous\"\n        aria-label=\"Previous page\"\n        ${currentPage === 0 ? \"disabled\" : \"\"}>\n    &#8249;\n</button>\n\n<span class=\"pagination-info\">\n    ${start + 1}–${end} of ${totalRecords}\n</span>\n\n<button type=\"button\"\n        class=\"pagination-button\"\n        data-action=\"next\"\n        aria-label=\"Next page\"\n        ${currentPage >= totalPages - 1\n      ? \"disabled\"\n      : \"\"}>\n    &#8250;\n</button>\n`;\n\n  paginationElement\n    .querySelector('[data-action=\"previous\"]')\n    ?.addEventListener(\"click\", () => {\n\n      if (currentPage > 0) {\n\n        currentPage--;\n\n        renderPage();\n      }\n    });\n\n  paginationElement\n    .querySelector('[data-action=\"next\"]')\n    ?.addEventListener(\"click\", () => {\n\n      if (currentPage < totalPages - 1) {\n\n        currentPage++;\n\n        renderPage();\n      }\n    });\n}\n\nrenderPage();\n\n// ======================================================\n// FOOTER\n// ======================================================\n\nlet status = \"Within SLO and budget\";\nlet state = \"success\";\n\nif (stale) {\n\n  status = \"Stale collection — last known results\";\n  state = \"warning\";\n\n} else if (belowSLO + exhausted > 0) {\n\n  status = `${belowSLO + exhausted} critical exception(s)`;\n  state = \"error\";\n\n} else if (atRisk > 0) {\n\n  status = `${atRisk} service(s) at risk`;\n  state = \"warning\";\n\n} else if (!complete) {\n\n  status = \"Incomplete assessment\";\n  state = \"warning\";\n}\n\nfooter.innerHTML = `\n<div class=\"sla-${state}\">\n    ● ${escapeHTML(status)}\n</div>\n\n<div>\n    Coverage: ${valid ?? \"N/A\"} / ${expected ?? \"N/A\"}\n</div>\n`;\n\n",
+                "content": "<div class=\"zsa-sla-exceptions\">\n  <div class=\"exceptions-context\"></div>\n  <div class=\"exceptions-summary\"></div>\n  <div class=\"exceptions-content\"></div>\n  <div class=\"exceptions-pagination\"></div>\n  <div class=\"exceptions-footer\"></div>\n</div>",
+                "contentPartials": [],
+                "defaultContent": "<div class=\"zsa-sla-exceptions\">\n  <div class=\"exceptions-context\">Service Level Assessment</div>\n  <div class=\"exceptions-summary\"></div>\n  <div class=\"exceptions-content\">Waiting for data...</div>\n  <div class=\"exceptions-pagination\"></div>\n  <div class=\"exceptions-footer\"></div>\n</div>",
+                "editor": {
+                  "format": "auto",
+                  "language": "html"
+                },
+                "editors": [
+                  "styles",
+                  "afterRender"
+                ],
+                "externalStyles": [],
+                "helpers": "",
+                "renderMode": "data",
+                "styles": ".zsa-sla-exceptions {\n    --sla-green: rgb(34, 160, 107);\n    --sla-yellow: rgb(234, 179, 8);\n    --sla-red: rgb(239, 68, 68);\n    --sla-gray: rgb(148, 163, 184);\n    --sla-border: rgba(148, 163, 184, 0.25);\n    --sla-surface: rgba(148, 163, 184, 0.04);\n\n    width: 100%;\n    padding: 8px;\n    box-sizing: border-box;\n    font-family: inherit;\n}\n\n.zsa-sla-exceptions * {\n    box-sizing: border-box;\n}\n\n.zsa-sla-exceptions .exceptions-context {\n    display: flex;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 8px;\n    font-size: 12px;\n    opacity: 0.8;\n    margin-bottom: 12px;\n}\n\n.zsa-sla-exceptions .exceptions-summary {\n    display: grid;\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n    gap: 8px;\n    margin-bottom: 12px;\n}\n\n.zsa-sla-exceptions .exception-kpi {\n    padding: 12px;\n    border: 1px solid var(--sla-border);\n    border-radius: 7px;\n    background: var(--sla-surface);\n}\n\n.zsa-sla-exceptions .exception-label {\n    font-size: 11px;\n    opacity: 0.75;\n}\n\n.zsa-sla-exceptions .exception-value {\n    font-size: 26px;\n    font-weight: 600;\n    margin-top: 7px;\n}\n\n.zsa-sla-exceptions .exceptions-content {\n    width: 100%;\n    overflow-x: auto;\n}\n\n.zsa-sla-exceptions .exceptions-empty {\n    display: flex;\n    flex-direction: column;\n    align-items: center;\n    justify-content: center;\n    min-height: 145px;\n    gap: 8px;\n    text-align: center;\n}\n\n.zsa-sla-exceptions .exceptions-icon {\n    width: 42px;\n    height: 42px;\n}\n\n.zsa-sla-exceptions .exceptions-title {\n    font-size: 18px;\n    font-weight: 600;\n}\n\n.zsa-sla-exceptions .exceptions-description {\n    font-size: 12px;\n    opacity: 0.75;\n}\n\n.zsa-sla-exceptions .exceptions-table {\n    width: 100%;\n    border-collapse: collapse;\n    font-size: 12px;\n}\n\n.zsa-sla-exceptions .exceptions-table th {\n    text-align: left;\n    font-size: 11px;\n    font-weight: 500;\n    opacity: 0.7;\n    padding: 10px 6px;\n    border-bottom: 1px solid var(--sla-border);\n}\n\n.zsa-sla-exceptions .exceptions-table td {\n    padding: 10px 6px;\n    border-bottom: 1px solid var(--sla-border);\n    white-space: nowrap;\n}\n\n.zsa-sla-exceptions .exceptions-table tr:hover {\n    background: var(--sla-surface);\n}\n\n.zsa-sla-exceptions .exception-asset {\n    font-weight: 600;\n}\n\n.zsa-sla-exceptions .exception-component {\n    font-size: 10px;\n    opacity: 0.65;\n    margin-top: 3px;\n}\n\n.zsa-sla-exceptions .exception-status {\n    font-size: 11px;\n    font-weight: 500;\n}\n\n.zsa-sla-exceptions .exceptions-footer {\n    display: flex;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 8px;\n    font-size: 11px;\n    padding-top: 10px;\n    margin-top: 12px;\n    border-top: 1px solid var(--sla-border);\n}\n\n.zsa-sla-exceptions .sla-success {\n    color: var(--sla-green);\n}\n\n.zsa-sla-exceptions .sla-warning {\n    color: var(--sla-yellow);\n}\n\n.zsa-sla-exceptions .sla-error {\n    color: var(--sla-red);\n}\n\n.zsa-sla-exceptions .sla-unknown {\n    color: var(--sla-gray);\n}\n\n.zsa-sla-exceptions .sla-neutral {\n    color: inherit;\n}\n\n/* FINAL LAYOUT AND PAGINATION */\n\n.zsa-sla-exceptions {\n    padding: 6px;\n    container-type: inline-size;\n}\n\n.zsa-sla-exceptions .exceptions-context {\n    font-size: 11px;\n    margin-bottom: 8px;\n}\n\n.zsa-sla-exceptions .exceptions-summary {\n    gap: 6px;\n    margin-bottom: 8px;\n}\n\n.zsa-sla-exceptions .exception-kpi {\n    padding: 8px;\n}\n\n.zsa-sla-exceptions .exception-value {\n    font-size: 26px;\n    margin-top: 4px;\n}\n\n.zsa-sla-exceptions .exceptions-content {\n    width: 100%;\n    min-width: 0;\n    overflow: visible;\n}\n\n.zsa-sla-exceptions .exceptions-empty {\n    min-height: 110px;\n    gap: 6px;\n}\n\n.zsa-sla-exceptions .exceptions-icon {\n    width: 36px;\n    height: 36px;\n}\n\n.zsa-sla-exceptions .exceptions-title {\n    font-size: 16px;\n}\n\n.zsa-sla-exceptions .exceptions-description {\n    font-size: 11px;\n}\n\n.zsa-sla-exceptions .exceptions-table {\n    width: 100%;\n    table-layout: fixed;\n    font-size: 11px;\n}\n\n.zsa-sla-exceptions .exceptions-table th {\n    padding: 6px 4px;\n    font-size: 10px;\n}\n\n.zsa-sla-exceptions .exceptions-table td {\n    padding: 6px 4px;\n    white-space: normal;\n    overflow-wrap: anywhere;\n    vertical-align: middle;\n}\n\n.zsa-sla-exceptions .exceptions-table th:nth-child(1) {\n    width: 34%;\n}\n\n.zsa-sla-exceptions .exceptions-table th:nth-child(2) {\n    width: 18%;\n}\n\n.zsa-sla-exceptions .exceptions-table th:nth-child(3) {\n    width: 20%;\n}\n\n.zsa-sla-exceptions .exceptions-table th:nth-child(4) {\n    width: 28%;\n}\n\n.zsa-sla-exceptions .exception-component {\n    font-size: 10px;\n    margin-top: 2px;\n}\n\n.zsa-sla-exceptions .exception-status {\n    font-size: 10px;\n}\n\n.zsa-sla-exceptions .exceptions-pagination {\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    gap: 12px;\n    margin-top: 8px;\n    min-height: 28px;\n}\n\n.zsa-sla-exceptions .exceptions-pagination:empty {\n    display: none;\n}\n\n.zsa-sla-exceptions .pagination-button {\n    width: 28px;\n    height: 26px;\n    border: 1px solid var(--sla-border);\n    border-radius: 5px;\n    background: var(--sla-surface);\n    color: inherit;\n    cursor: pointer;\n    font-size: 17px;\n    line-height: 1;\n}\n\n.zsa-sla-exceptions .pagination-button:hover:not(:disabled) {\n    background: rgba(148, 163, 184, 0.15);\n}\n\n.zsa-sla-exceptions .pagination-button:disabled {\n    opacity: 0.3;\n    cursor: default;\n}\n\n.zsa-sla-exceptions .pagination-info {\n    font-size: 11px;\n    opacity: 0.8;\n    min-width: 75px;\n    text-align: center;\n}\n\n.zsa-sla-exceptions .exceptions-footer {\n    padding-top: 6px;\n    margin-top: 8px;\n    font-size: 10px;\n}\n\n@container (max-width: 400px) {\n    .zsa-sla-exceptions .exception-value {\n        font-size: 20px;\n    }\n\n    .zsa-sla-exceptions .exception-kpi {\n        padding: 6px;\n    }\n}",
+                "wrap": false
+              }
+            },
+            "version": "6.3.0"
+          }
+        }
+      },
+      "panel-2": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "",
+          "id": 2,
+          "links": [],
+          "title": "",
+          "transparent": true,
+          "vizConfig": {
+            "group": "text",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {},
+                "overrides": []
+              },
+              "options": {
+                "code": {
+                  "language": "plaintext",
+                  "showLineNumbers": false,
+                  "showMiniMap": false
+                },
+                "content": "<div style=\"background:linear-gradient(90deg,#1f4f8a,#294477 12%,#638ab5 20%,#b5d0e8 32%,#deedf9 65%,#f5faff);border-radius:8px;padding:10px 20px;display:flex;align-items:center;gap:24px;font-family:inherit;min-height:76px;box-sizing:border-box;\">\n<div style=\"color:#fff;font-size:18px;font-weight:700;min-width:145px;\">MONITORING</div>\n<div style=\"border-left:1px solid rgba(15,35,60,.25);padding-left:20px;min-width:0;color:#08192e;\"><div style=\"font-size:26px;font-weight:600;line-height:1.15;\">Zabbix Platform Availability</div><div style=\"font-size:13px;color:#102b49;margin-top:4px;\">Infrastructure Reliability &amp; Service Level Management</div></div></div>",
+                "mode": "html"
+              }
+            },
+            "version": "13.3.1"
+          }
+        }
+      },
+      "panel-3": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "",
+          "id": 3,
+          "links": [],
+          "title": "",
+          "transparent": true,
+          "vizConfig": {
+            "group": "text",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {},
+                "overrides": []
+              },
+              "options": {
+                "code": {
+                  "language": "plaintext",
+                  "showLineNumbers": false,
+                  "showMiniMap": false
+                },
+                "content": "\n<div style=\"\n    background: linear-gradient(\n        90deg,\n        #91bfe4 0%,\n        #c5e3f7 55%,\n        #f0f7fd 100%\n    );\n    border-radius: 8px;\n    padding: 8px 20px;\n    display: flex;\n    align-items: center;\n    justify-content: flex-end;\n    font-family: 'Segoe UI', Roboto, sans-serif;\n    min-height: 32px;\n    box-sizing: border-box;\n\">\n\n    <div style=\"\n        color: #0b192c;\n        font-size: 13px;\n        font-weight: 500;\n        letter-spacing: 0.5px;\n    \">\n        Zabbix SLA Assessment | SRE Monitoring and Observability\n    </div>\n\n</div>\n",
+                "mode": "html"
+              }
+            },
+            "version": "13.3.1"
+          }
+        }
+      },
+      "panel-4": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "group": "alexanderzobnin-zabbix-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "application": {
+                          "filter": ""
+                        },
+                        "countTriggersBy": "",
+                        "evaltype": "0",
+                        "functions": [
+                          {
+                            "added": true,
+                            "def": {
+                              "category": "Alias",
+                              "defaultParams": [],
+                              "name": "setAlias",
+                              "params": [
+                                {
+                                  "name": "alias",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "params": [
+                              "FRONTEND|$__zbx_host_name"
+                            ],
+                            "text": "setAlias()"
+                          }
+                        ],
+                        "group": {
+                          "filter": "MONITORING/ZABBIX/FRONTEND"
+                        },
+                        "host": {
+                          "filter": "/.*/"
+                        },
+                        "item": {
+                          "filter": "ICMP ping"
+                        },
+                        "itemTag": {
+                          "filter": ""
+                        },
+                        "macro": {
+                          "filter": ""
+                        },
+                        "options": {
+                          "count": false,
+                          "disableDataAlignment": false,
+                          "showDisabledItems": false,
+                          "skipEmptyValues": false,
+                          "useTrends": "false",
+                          "useZabbixValueMapping": false
+                        },
+                        "proxy": {
+                          "filter": ""
+                        },
+                        "queryType": "0",
+                        "resultFormat": "time_series",
+                        "schema": 12,
+                        "table": {
+                          "skipEmptyValues": false
+                        },
+                        "tags": {
+                          "filter": ""
+                        },
+                        "textFilter": "",
+                        "trigger": {
+                          "filter": ""
+                        }
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "FRONTEND"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "group": "alexanderzobnin-zabbix-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "application": {
+                          "filter": ""
+                        },
+                        "countTriggersBy": "",
+                        "evaltype": "0",
+                        "functions": [
+                          {
+                            "added": true,
+                            "def": {
+                              "category": "Alias",
+                              "defaultParams": [],
+                              "name": "setAlias",
+                              "params": [
+                                {
+                                  "name": "alias",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "params": [
+                              "SERVER|$__zbx_host_name"
+                            ],
+                            "text": "setAlias()"
+                          }
+                        ],
+                        "group": {
+                          "filter": "MONITORING/ZABBIX/SERVER"
+                        },
+                        "host": {
+                          "filter": "/.*/"
+                        },
+                        "item": {
+                          "filter": "ICMP ping"
+                        },
+                        "itemTag": {
+                          "filter": ""
+                        },
+                        "macro": {
+                          "filter": ""
+                        },
+                        "options": {
+                          "count": false,
+                          "disableDataAlignment": false,
+                          "showDisabledItems": false,
+                          "skipEmptyValues": false,
+                          "useTrends": "false",
+                          "useZabbixValueMapping": false
+                        },
+                        "proxy": {
+                          "filter": ""
+                        },
+                        "queryType": "0",
+                        "resultFormat": "time_series",
+                        "schema": 12,
+                        "table": {
+                          "skipEmptyValues": false
+                        },
+                        "tags": {
+                          "filter": ""
+                        },
+                        "textFilter": "",
+                        "trigger": {
+                          "filter": ""
+                        }
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "SERVER"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "group": "alexanderzobnin-zabbix-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "application": {
+                          "filter": ""
+                        },
+                        "countTriggersBy": "",
+                        "evaltype": "0",
+                        "functions": [
+                          {
+                            "added": true,
+                            "def": {
+                              "category": "Alias",
+                              "defaultParams": [],
+                              "name": "setAlias",
+                              "params": [
+                                {
+                                  "name": "alias",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "params": [
+                              "DATABASE|$__zbx_host_name"
+                            ],
+                            "text": "setAlias()"
+                          }
+                        ],
+                        "group": {
+                          "filter": "MONITORING/ZABBIX/DATABASE"
+                        },
+                        "host": {
+                          "filter": "/.*/"
+                        },
+                        "item": {
+                          "filter": "ICMP ping"
+                        },
+                        "itemTag": {
+                          "filter": ""
+                        },
+                        "macro": {
+                          "filter": ""
+                        },
+                        "options": {
+                          "count": false,
+                          "disableDataAlignment": false,
+                          "showDisabledItems": false,
+                          "skipEmptyValues": false,
+                          "useTrends": "false",
+                          "useZabbixValueMapping": false
+                        },
+                        "proxy": {
+                          "filter": ""
+                        },
+                        "queryType": "0",
+                        "resultFormat": "time_series",
+                        "schema": 12,
+                        "table": {
+                          "skipEmptyValues": false
+                        },
+                        "tags": {
+                          "filter": ""
+                        },
+                        "textFilter": "",
+                        "trigger": {
+                          "filter": ""
+                        }
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "DATABASE"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "group": "alexanderzobnin-zabbix-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "application": {
+                          "filter": ""
+                        },
+                        "countTriggersBy": "",
+                        "evaltype": "0",
+                        "functions": [
+                          {
+                            "added": true,
+                            "def": {
+                              "category": "Alias",
+                              "defaultParams": [],
+                              "name": "setAlias",
+                              "params": [
+                                {
+                                  "name": "alias",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "params": [
+                              "PROXY|$__zbx_host_name"
+                            ],
+                            "text": "setAlias()"
+                          }
+                        ],
+                        "group": {
+                          "filter": "/MONITORING/ZABBIX/PROXY/.*/"
+                        },
+                        "host": {
+                          "filter": "/.*/"
+                        },
+                        "item": {
+                          "filter": "ICMP ping"
+                        },
+                        "itemTag": {
+                          "filter": ""
+                        },
+                        "macro": {
+                          "filter": ""
+                        },
+                        "options": {
+                          "count": false,
+                          "disableDataAlignment": false,
+                          "showDisabledItems": false,
+                          "skipEmptyValues": false,
+                          "useTrends": "false",
+                          "useZabbixValueMapping": false
+                        },
+                        "proxy": {
+                          "filter": ""
+                        },
+                        "queryType": "0",
+                        "resultFormat": "time_series",
+                        "schema": 12,
+                        "table": {
+                          "skipEmptyValues": false
+                        },
+                        "tags": {
+                          "filter": ""
+                        },
+                        "textFilter": "",
+                        "trigger": {
+                          "filter": ""
+                        }
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "PROXY"
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "group": "alexanderzobnin-zabbix-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "application": {
+                          "filter": ""
+                        },
+                        "countTriggersBy": "",
+                        "evaltype": "0",
+                        "functions": [
+                          {
+                            "added": true,
+                            "def": {
+                              "category": "Alias",
+                              "defaultParams": [],
+                              "name": "setAlias",
+                              "params": [
+                                {
+                                  "name": "alias",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "params": [
+                              "GRAFANA|$__zbx_host_name"
+                            ],
+                            "text": "setAlias()"
+                          }
+                        ],
+                        "group": {
+                          "filter": "MONITORING/GRAFANA/SERVER"
+                        },
+                        "host": {
+                          "filter": "/.*/"
+                        },
+                        "item": {
+                          "filter": "ICMP ping"
+                        },
+                        "itemTag": {
+                          "filter": ""
+                        },
+                        "macro": {
+                          "filter": ""
+                        },
+                        "options": {
+                          "count": false,
+                          "disableDataAlignment": false,
+                          "showDisabledItems": false,
+                          "skipEmptyValues": false,
+                          "useTrends": "false",
+                          "useZabbixValueMapping": false
+                        },
+                        "proxy": {
+                          "filter": ""
+                        },
+                        "queryType": "0",
+                        "resultFormat": "time_series",
+                        "schema": 12,
+                        "table": {
+                          "skipEmptyValues": false
+                        },
+                        "tags": {
+                          "filter": ""
+                        },
+                        "textFilter": "",
+                        "trigger": {
+                          "filter": ""
+                        }
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "GRAFANA"
+                  }
+                }
+              ],
+              "queryOptions": {
+                "hideTimeOverride": true,
+                "interval": "1m",
+                "maxDataPoints": 1000,
+                "timeFrom": "15m"
+              },
+              "transformations": []
+            }
+          },
+          "description": "Provides current ICMP reachability across the monitoring infrastructure.\nCore connectivity status is determined by Zabbix Server and Database components.\nFrontend failures affect the Zabbix infrastructure layer, while Proxy and Grafana connectivity failures are isolated within their respective components.\nAsset inventory is dynamically obtained from the configured Zabbix datasource.\nNetwork reachability only. Hosts entirely absent from query results cannot be detected without an independent inventory.",
+          "id": 4,
+          "links": [],
+          "title": "Monitoring Infrastructure Connectivity",
+          "transparent": true,
+          "vizConfig": {
+            "group": "marcusolsson-dynamictext-panel",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "afterRender": "const root = context.element?.matches?.(\".zsa-connectivity\")\n    ? context.element\n    : context.element?.querySelector(\".zsa-connectivity\");\n\nif (!root) return;\n\nconst summaryElement = root.querySelector(\".connectivity-summary\");\nconst mapElement = root.querySelector(\".connectivity-map\");\nconst footerElement = root.querySelector(\".connectivity-footer\");\n\nif (!summaryElement || !mapElement || !footerElement) return;\n\n// ======================================================\n// CONFIGURATION\n// ======================================================\n\nconst NOW = Date.now();\n\nconst MAX_AGE = 5 * 60 * 1000;\n\nconst COLORS = {\n    up: \"rgb(34,160,107)\",\n    degraded: \"rgb(234,179,8)\",\n    down: \"rgb(239,68,68)\",\n    unknown: \"rgb(148,163,184)\"\n};\n\nconst LABELS = {\n    up: \"Reachable\",\n    degraded: \"Partial Connectivity\",\n    down: \"Unreachable\",\n    unknown: \"Unknown\"\n};\n\nconst GROUPS = [\n    {\n        key: \"FRONTEND\",\n        label: \"Frontend / API\",\n        x: 8\n    },\n    {\n        key: \"SERVER\",\n        label: \"Zabbix Server\",\n        x: 146\n    },\n    {\n        key: \"DATABASE\",\n        label: \"Database\",\n        x: 284\n    },\n    {\n        key: \"PROXY\",\n        label: \"Zabbix Proxies\",\n        x: 422\n    },\n    {\n        key: \"GRAFANA\",\n        label: \"Grafana Server\",\n        x: 578\n    }\n];\n\n// ======================================================\n// STATUS PROPAGATION POLICY\n// ======================================================\n\n// Critical components affecting the monitoring platform\n\nconst PLATFORM_CRITICAL = [\n    \"SERVER\",\n    \"DATABASE\"\n];\n\n// Components affecting the Zabbix infrastructure layer\n\nconst ZABBIX_CRITICAL = [\n    \"FRONTEND\",\n    \"SERVER\",\n    \"DATABASE\"\n];\n\n// ======================================================\n// HELPERS\n// ======================================================\n\nfunction escapeHTML(value) {\n\n    return String(value ?? \"\")\n        .replace(/&/g, \"&amp;\")\n        .replace(/</g, \"&lt;\")\n        .replace(/>/g, \"&gt;\")\n        .replace(/\"/g, \"&quot;\")\n        .replace(/'/g, \"&#39;\");\n}\n\nfunction read(values, index) {\n\n    return typeof values?.get === \"function\"\n        ? values.get(index)\n        : values?.[index];\n}\n\nfunction parseAlias(value) {\n\n    return String(value ?? \"\")\n        .trim()\n        .replace(/^setAlias\\((.*)\\)$/i, \"$1\")\n        .match(\n            /^(FRONTEND|SERVER|DATABASE|PROXY|GRAFANA)\\|(.+)$/i\n        );\n}\n\nfunction normalizeICMP(value) {\n\n    if (value === 1 || value === \"1\") return 1;\n\n    if (value === 0 || value === \"0\") return 0;\n\n    return null;\n}\n\nfunction ratio(up, total) {\n\n    return total > 0\n        ? `${up} / ${total}`\n        : \"N/A\";\n}\n\n// ======================================================\n// HOST INVENTORY\n// ======================================================\n\nconst inventory = new Map();\n\nfunction registerHost(alias, raw, timestamp) {\n\n    const match = parseAlias(alias);\n\n    if (!match) return;\n\n    const group = match[1].toUpperCase();\n    const host = match[2].trim();\n\n    if (!host) return;\n\n    const key = `${group}|${host}`;\n\n    if (!inventory.has(key)) {\n\n        inventory.set(key, {\n            group,\n            host,\n            value: null,\n            timestamp: null\n        });\n    }\n\n    const entry = inventory.get(key);\n\n    const value = normalizeICMP(raw);\n\n    if (value === null) return;\n\n    if (timestamp == null) return;\n\n    const time = Number(timestamp);\n\n    if (\n        !Number.isFinite(time) ||\n        time <= 0 ||\n        time > NOW\n    ) return;\n\n    if (\n        entry.timestamp === null ||\n        time > entry.timestamp\n    ) {\n\n        entry.value = value;\n        entry.timestamp = time;\n\n    } else if (time === entry.timestamp) {\n\n        entry.value = Math.min(\n            entry.value,\n            value\n        );\n    }\n}\n\n// ======================================================\n// GRAFANA DATAFRAMES\n// ======================================================\n\nconst frames =\n    context.panelData?.series ??\n    context.panel?.data?.series ??\n    [];\n\nfor (const frame of frames) {\n\n    const fields = frame.fields ?? [];\n\n    const timeField = fields.find(field =>\n        field.type === \"time\" ||\n        field.name === \"Time\"\n    );\n\n    if (!timeField) continue;\n\n    for (const field of fields) {\n\n        if (field === timeField) continue;\n\n        const alias = [\n            field.name,\n            field.config?.displayName,\n            field.config?.displayNameFromDS,\n            frame.name\n        ].find(value => parseAlias(value));\n\n        if (!alias) continue;\n\n        registerHost(alias, null, null);\n\n        const length =\n            field.values?.length ??\n            frame.length ??\n            0;\n\n        for (let i = 0; i < length; i++) {\n\n            registerHost(\n                alias,\n                read(field.values, i),\n                read(timeField.values, i)\n            );\n        }\n    }\n}\n\n// ======================================================\n// BUSINESS TEXT DATA\n// ======================================================\n\nconst source =\n    context.data?.data ??\n    context.data ??\n    [];\n\nconst rows = Array.isArray(source)\n    ? source.flat(Infinity)\n    : [source];\n\nfor (const row of rows) {\n\n    if (!row || typeof row !== \"object\") continue;\n\n    if (row.Time == null) continue;\n\n    for (const [field, value] of Object.entries(row)) {\n\n        if (field === \"Time\") continue;\n\n        registerHost(\n            field,\n            value,\n            row.Time\n        );\n    }\n}\n\n// ======================================================\n// CURRENT HOST STATUS\n// ======================================================\n\nconst hosts = Array.from(\n    inventory.values()\n).map(host => {\n\n    const fresh =\n        host.timestamp !== null &&\n        NOW - host.timestamp <= MAX_AGE;\n\n    let state = \"unknown\";\n\n    if (fresh) {\n\n        if (host.value === 1) {\n\n            state = \"up\";\n\n        } else if (host.value === 0) {\n\n            state = \"down\";\n        }\n    }\n\n    return {\n        ...host,\n        state\n    };\n});\n\n// ======================================================\n// COMPONENT STATUS\n// ======================================================\n\nfunction classify(total, up, down, unknown) {\n\n    if (total === 0) return \"unknown\";\n\n    if (up === total) return \"up\";\n\n    if (down === total) return \"down\";\n\n    if (down > 0) return \"degraded\";\n\n    if (unknown > 0) return \"unknown\";\n\n    return \"unknown\";\n}\n\n// ======================================================\n// DYNAMIC GROUP SUMMARY\n// ======================================================\n\nconst groups = GROUPS.map(group => {\n\n    const items = hosts.filter(\n        host => host.group === group.key\n    );\n\n    const total = items.length;\n\n    const up = items.filter(\n        host => host.state === \"up\"\n    ).length;\n\n    const down = items.filter(\n        host => host.state === \"down\"\n    ).length;\n\n    const unknown = total - up - down;\n\n    let state = classify(\n        total,\n        up,\n        down,\n        unknown\n    );\n\n    // Critical Zabbix components:\n    // any unreachable host turns the component red.\n\n    if (\n        ZABBIX_CRITICAL.includes(group.key) &&\n        down > 0\n    ) {\n\n        state = \"down\";\n    }\n\n    return {\n        ...group,\n        total,\n        up,\n        down,\n        unknown,\n        state,\n        hosts: items\n    };\n});\n\n// ======================================================\n// INVENTORY SUMMARY\n// ======================================================\n\nfunction summarize(items) {\n\n    const result = items.reduce(\n        (acc, group) => {\n\n            acc.total += group.total;\n            acc.up += group.up;\n            acc.down += group.down;\n            acc.unknown += group.unknown;\n\n            return acc;\n        },\n        {\n            total: 0,\n            up: 0,\n            down: 0,\n            unknown: 0\n        }\n    );\n\n    result.groupsWithoutData = items.filter(\n        group => group.total === 0\n    ).length;\n\n    result.state = classify(\n        result.total,\n        result.up,\n        result.down,\n        result.unknown\n    );\n\n    return result;\n}\n\n// ======================================================\n// CRITICAL STATUS PROPAGATION\n// ======================================================\n\nfunction criticalStatus(keys) {\n\n    const selected = keys.map(key =>\n        groups.find(group => group.key === key)\n    );\n\n    // Any confirmed failure in a critical component\n\n    if (\n        selected.some(group =>\n            group && group.down > 0\n        )\n    ) {\n\n        return \"down\";\n    }\n\n    // Missing or stale critical data\n\n    if (\n        selected.some(group =>\n            !group ||\n            group.total === 0 ||\n            group.unknown > 0\n        )\n    ) {\n\n        return \"unknown\";\n    }\n\n    // All critical hosts reachable\n\n    if (\n        selected.every(group =>\n            group &&\n            group.total > 0 &&\n            group.up === group.total\n        )\n    ) {\n\n        return \"up\";\n    }\n\n    return \"unknown\";\n}\n\n// ======================================================\n// PLATFORM AND INFRASTRUCTURE LAYERS\n// ======================================================\n\nconst platform = summarize(groups);\n\nconst zabbix = summarize(\n    groups.filter(\n        group => group.key !== \"GRAFANA\"\n    )\n);\n\nconst grafana = summarize(\n    groups.filter(\n        group => group.key === \"GRAFANA\"\n    )\n);\n\n// Monitoring Platform:\n// affected only by Zabbix Server and Database\n\nplatform.state = criticalStatus(\n    PLATFORM_CRITICAL\n);\n\n// Zabbix Infrastructure:\n// affected by Frontend, Server and Database\n\nzabbix.state = criticalStatus(\n    ZABBIX_CRITICAL\n);\n\n// Grafana:\n// independent visualization infrastructure\n\nconst grafanaGroup = groups.find(\n    group => group.key === \"GRAFANA\"\n);\n\ngrafana.state =\n    grafanaGroup?.state ?? \"unknown\";\n\n// ======================================================\n// LAYER COLORS\n// ======================================================\n\nconst platformColor = COLORS[platform.state];\nconst zabbixColor = COLORS[zabbix.state];\nconst grafanaColor = COLORS[grafana.state];\n\nconst PLATFORM_LABELS = {\n    up: \"Core Reachable\",\n    down: \"Core Connectivity Failure\",\n    unknown: \"Core Status Unknown\",\n    degraded: \"Core Degraded\"\n};\n\nconst ZABBIX_LABELS = {\n    up: \"Core & Frontend Reachable\",\n    down: \"Connectivity Failure\",\n    unknown: \"Connectivity Unknown\",\n    degraded: \"Partial Connectivity\"\n};\n\nconst platformLabel =\n    PLATFORM_LABELS[platform.state];\n\nconst zabbixLabel =\n    ZABBIX_LABELS[zabbix.state];\n\n// ======================================================\n// KPI CARDS\n// ======================================================\n\nconst metrics = [\n\n    {\n        label: \"Total Assets\",\n        value: platform.total,\n        color: \"currentColor\"\n    },\n\n    {\n        label: \"Reachable\",\n        value: platform.up,\n        color: platform.up > 0\n            ? COLORS.up\n            : COLORS.unknown\n    },\n\n    {\n        label: \"Unreachable\",\n        value: platform.down,\n        color: platform.down > 0\n            ? COLORS.down\n            : \"currentColor\"\n    },\n\n    {\n        label: \"Unknown\",\n        value: platform.unknown,\n        color: platform.unknown > 0\n            ? COLORS.unknown\n            : \"currentColor\"\n    }\n];\n\nsummaryElement.innerHTML = metrics.map(metric => `\n<div class=\"connectivity-kpi\">\n\n    <div class=\"connectivity-label\">\n        ${metric.label}\n    </div>\n\n    <div class=\"connectivity-value\"\n         style=\"color:${metric.color}\">\n        ${platform.total > 0\n        ? metric.value\n        : \"N/A\"}\n    </div>\n\n</div>\n`).join(\"\");\n\n// ======================================================\n// SVG ICON\n// ======================================================\n\nfunction serverIcon(x, y, color) {\n\n    return `\n<g transform=\"translate(${x},${y})\"\n   fill=\"none\"\n   stroke=\"${color}\"\n   stroke-width=\"1.6\">\n\n    <rect x=\"0\" y=\"0\"\n          width=\"24\" height=\"9\" rx=\"2\"/>\n\n    <rect x=\"0\" y=\"13\"\n          width=\"24\" height=\"9\" rx=\"2\"/>\n\n    <path d=\"M4 4.5 h4 M4 17.5 h4\"/>\n\n</g>`;\n}\n\n// ======================================================\n// INFRASTRUCTURE NODES\n// ======================================================\n\nconst nodes = groups.map(group => {\n\n    const x = group.x;\n    const cx = x + 67;\n\n    const color = COLORS[group.state];\n\n    const tooltip = [\n\n        group.label,\n\n        `Total Assets: ${group.total}`,\n        `Reachable: ${group.up}`,\n        `Unreachable: ${group.down}`,\n        `Unknown: ${group.unknown}`,\n\n        ...group.hosts.map(host =>\n            `${host.host}: ${LABELS[host.state]}`\n        )\n\n    ].join(\"\\n\");\n\n    return `\n<g>\n\n    <title>${escapeHTML(tooltip)}</title>\n\n    <rect x=\"${x}\"\n          y=\"159\"\n          width=\"134\"\n          height=\"100\"\n          rx=\"7\"\n          fill=\"${color}\"\n          fill-opacity=\"0.07\"\n          stroke=\"${color}\"\n          stroke-opacity=\"0.85\"/>\n\n    ${serverIcon(cx - 12, 170, color)}\n\n    <text x=\"${cx}\"\n          y=\"210\"\n          text-anchor=\"middle\"\n          class=\"node-title\">\n        ${escapeHTML(group.label)}\n    </text>\n\n    <text x=\"${cx}\"\n          y=\"234\"\n          text-anchor=\"middle\"\n          class=\"node-value\"\n          fill=\"${color}\">\n        ${ratio(group.up, group.total)}\n    </text>\n\n    <text x=\"${cx}\"\n          y=\"250\"\n          text-anchor=\"middle\"\n          class=\"node-status\"\n          fill=\"${color}\">\n        ${LABELS[group.state]}\n    </text>\n\n</g>\n`;\n\n}).join(\"\");\n\n// ======================================================\n// ZABBIX INFRASTRUCTURE LAYER\n// ======================================================\n\nconst zabbixLayer = `\n<g>\n\n    <title>${escapeHTML([\n    zabbixLabel,\n    \"Status based on Frontend, Server and Database\",\n    \"Proxy failures do not propagate to this layer\",\n    `Reachable: ${zabbix.up}/${zabbix.total}`\n].join(\"\\n\"))}</title>\n\n    <rect x=\"8\"\n          y=\"88\"\n          width=\"548\"\n          height=\"40\"\n          rx=\"6\"\n          fill=\"${zabbixColor}\"\n          fill-opacity=\"0.06\"\n          stroke=\"${zabbixColor}\"/>\n\n    <text x=\"282\"\n          y=\"105\"\n          text-anchor=\"middle\"\n          class=\"layer-title\">\n        ZABBIX INFRASTRUCTURE\n    </text>\n\n    <text x=\"282\"\n          y=\"119\"\n          text-anchor=\"middle\"\n          class=\"layer-status\"\n          fill=\"${zabbixColor}\">\n        ${zabbixLabel}\n    </text>\n\n</g>\n`;\n\n// ======================================================\n// GRAFANA INFRASTRUCTURE LAYER\n// ======================================================\n\nconst grafanaLayer = `\n<g>\n\n    <title>\n        Independent visualization infrastructure\n    </title>\n\n    <rect x=\"578\"\n          y=\"88\"\n          width=\"134\"\n          height=\"40\"\n          rx=\"6\"\n          fill=\"${grafanaColor}\"\n          fill-opacity=\"0.06\"\n          stroke=\"${grafanaColor}\"/>\n\n    <text x=\"645\"\n          y=\"105\"\n          text-anchor=\"middle\"\n          class=\"layer-title\">\n        GRAFANA\n    </text>\n\n    <text x=\"645\"\n          y=\"119\"\n          text-anchor=\"middle\"\n          class=\"layer-status\"\n          fill=\"${grafanaColor}\">\n        ${LABELS[grafana.state]}\n    </text>\n\n</g>\n`;\n\n// ======================================================\n// LOGICAL CONNECTIONS\n// ======================================================\n\nconst connections = `\n<g fill=\"none\" stroke-width=\"1.5\">\n\n    <!-- Monitoring platform -->\n\n    <path d=\"M360 57 V73\"\n          stroke=\"${platformColor}\"/>\n\n    <!-- Zabbix branch -->\n\n    <path d=\"M360 73 H282 V88\"\n          stroke=\"${zabbixColor}\"/>\n\n    <!-- Independent Grafana branch -->\n\n    <path d=\"M360 73 H645 V88\"\n          stroke=\"${grafanaColor}\"/>\n\n    <!-- Zabbix distribution -->\n\n    <path d=\"M282 128 V143 M75 143 H489\"\n          stroke=\"${zabbixColor}\"/>\n\n    <!-- Individual component connections -->\n\n    ${groups.filter(group =>\n    group.key !== \"GRAFANA\"\n).map(group => `\n        <path d=\"M${group.x + 67} 143 V159\"\n              stroke=\"${COLORS[group.state]}\"/>\n    `).join(\"\")}\n\n    <!-- Grafana connection -->\n\n    <path d=\"M645 128 V159\"\n          stroke=\"${grafanaColor}\"/>\n\n</g>\n`;\n\n// ======================================================\n// FINAL SVG RENDER\n// ======================================================\n\nmapElement.innerHTML = `\n<svg viewBox=\"0 0 720 270\"\n     xmlns=\"http://www.w3.org/2000/svg\">\n\n    <g>\n\n        <title>\n            Core status based on Zabbix Server and Database ICMP\n        </title>\n\n        <rect x=\"220\"\n              y=\"5\"\n              width=\"280\"\n              height=\"52\"\n              rx=\"7\"\n              fill=\"${platformColor}\"\n              fill-opacity=\"0.08\"\n              stroke=\"${platformColor}\"/>\n\n        <text x=\"360\"\n              y=\"26\"\n              text-anchor=\"middle\"\n              class=\"platform-title\">\n            MONITORING PLATFORM\n        </text>\n\n        <text x=\"360\"\n              y=\"44\"\n              text-anchor=\"middle\"\n              class=\"platform-status\"\n              fill=\"${platformColor}\">\n            ${platformLabel}\n        </text>\n\n    </g>\n\n    ${connections}\n\n    ${zabbixLayer}\n\n    ${grafanaLayer}\n\n    ${nodes}\n\n</svg>\n`;\n\n// ======================================================\n// COLLECTION FOOTER\n// ======================================================\n\nconst timestamps = hosts\n    .map(host => host.timestamp)\n    .filter(time => Number.isFinite(time));\n\nconst latest = timestamps.length\n    ? Math.max(...timestamps)\n    : null;\n\nconst lastUpdate = latest !== null\n    ? new Date(latest).toLocaleString()\n    : \"N/A\";\n\nconst activeComponents = groups.filter(\n    group => group.total > 0\n).length;\n\nconst incomplete =\n    activeComponents !== GROUPS.length ||\n    platform.unknown > 0;\n\nfooterElement.innerHTML = `\n<div>\n    ICMP only · Freshness: 5m\n</div>\n\n<div style=\"color:${incomplete\n        ? COLORS.degraded\n        : \"currentColor\"}\">\n    Components with data:\n    ${activeComponents} / ${GROUPS.length}\n</div>\n\n<div>\n    Last sample: ${escapeHTML(lastUpdate)}\n</div>\n`;\n\n// ======================================================\n// DEBUG\n// ======================================================\n\n",
+                "content": "<div class=\"zsa-connectivity\">\n  <div class=\"connectivity-summary\"></div>\n  <div class=\"connectivity-map\"></div>\n  <div class=\"connectivity-footer\"></div>\n</div>",
+                "contentPartials": [],
+                "defaultContent": "<div class=\"zsa-connectivity\">\n  <div class=\"connectivity-summary\"></div>\n  <div class=\"connectivity-map\">Waiting for ICMP data...</div>\n  <div class=\"connectivity-footer\"></div>\n</div>",
+                "editor": {
+                  "format": "auto",
+                  "language": "html"
+                },
+                "editors": [
+                  "styles",
+                  "afterRender"
+                ],
+                "externalStyles": [],
+                "helpers": "",
+                "renderMode": "data",
+                "styles": ".zsa-connectivity {\n    --zsa-green: rgb(34, 160, 107);\n    --zsa-yellow: rgb(234, 179, 8);\n    --zsa-red: rgb(239, 68, 68);\n    --zsa-gray: rgb(148, 163, 184);\n    --zsa-border: rgba(148, 163, 184, 0.25);\n    --zsa-surface: rgba(148, 163, 184, 0.04);\n\n    width: 100%;\n    padding: 8px;\n    box-sizing: border-box;\n    font-family: inherit;\n}\n\n.zsa-connectivity * {\n    box-sizing: border-box;\n}\n\n.zsa-connectivity .connectivity-summary {\n    display: grid;\n    grid-template-columns: repeat(4, minmax(0, 1fr));\n    gap: 8px;\n    margin-bottom: 14px;\n}\n\n.zsa-connectivity .connectivity-kpi {\n    min-width: 0;\n    padding: 10px 12px;\n    border: 1px solid var(--zsa-border);\n    border-radius: 7px;\n    background: var(--zsa-surface);\n}\n\n.zsa-connectivity .connectivity-label {\n    font-size: 11px;\n    opacity: 0.75;\n}\n\n.zsa-connectivity .connectivity-value {\n    font-size: 26px;\n    font-weight: 600;\n    margin-top: 6px;\n}\n\n.zsa-connectivity .connectivity-map {\n    width: 100%;\n    overflow: hidden;\n}\n\n.zsa-connectivity .connectivity-map svg {\n    display: block;\n    width: 100%;\n    height: auto;\n    max-height: 320px;\n    font-family: inherit;\n}\n\n.zsa-connectivity .platform-title {\n    fill: currentColor;\n    font-size: 15px;\n    font-weight: 700;\n}\n\n.zsa-connectivity .platform-status {\n    font-size: 12px;\n    font-weight: 600;\n}\n\n.zsa-connectivity .layer-title {\n    fill: currentColor;\n    font-size: 13px;\n    font-weight: 600;\n}\n\n.zsa-connectivity .layer-status {\n    font-size: 11px;\n    font-weight: 500;\n}\n\n.zsa-connectivity .node-title {\n    fill: currentColor;\n    font-size: 12px;\n    font-weight: 600;\n}\n\n.zsa-connectivity .node-value {\n    font-size: 22px;\n    font-weight: 700;\n}\n\n.zsa-connectivity .node-status {\n    font-size: 11px;\n    font-weight: 500;\n}\n\n.zsa-connectivity .connectivity-footer {\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    flex-wrap: wrap;\n    gap: 8px;\n    margin-top: 12px;\n    padding-top: 9px;\n    border-top: 1px solid var(--zsa-border);\n    font-size: 11px;\n    opacity: 0.8;\n}\n\n@media (max-width: 600px) {\n    .zsa-connectivity .connectivity-summary {\n        grid-template-columns: repeat(2, minmax(0, 1fr));\n    }\n}\n\n.zsa-connectivity {\n    padding: 6px;\n    container-type: inline-size;\n}\n\n.zsa-connectivity .connectivity-summary {\n    margin-bottom: 8px;\n}\n\n.zsa-connectivity .connectivity-kpi {\n    padding: 8px 10px;\n}\n\n.zsa-connectivity .connectivity-value {\n    font-size: 26px;\n    margin-top: 4px;\n}\n\n.zsa-connectivity .connectivity-map svg {\n    display: block;\n    width: 100%;\n    height: auto;\n    max-height: 320px;\n}\n\n.zsa-connectivity .connectivity-footer {\n    margin-top: 6px;\n    padding-top: 6px;\n    font-size: 10px;\n}\n\n@container (max-width: 500px) {\n    .zsa-connectivity .connectivity-value {\n        font-size: 20px;\n    }\n}",
+                "wrap": false
+              }
+            },
+            "version": "6.3.0"
+          }
+        }
+      },
+      "panel-7": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "group": "alexanderzobnin-zabbix-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "application": {
+                          "filter": ""
+                        },
+                        "countTriggersBy": "",
+                        "evaltype": "0",
+                        "functions": [],
+                        "group": {
+                          "filter": "MONITORING/ZABBIX/SERVER"
+                        },
+                        "host": {
+                          "filter": "/.*/"
+                        },
+                        "item": {
+                          "filter": "Zabbix SLA Assessment: Raw data"
+                        },
+                        "itemTag": {
+                          "filter": ""
+                        },
+                        "macro": {
+                          "filter": ""
+                        },
+                        "options": {
+                          "count": false,
+                          "disableDataAlignment": false,
+                          "showDisabledItems": false,
+                          "skipEmptyValues": false,
+                          "useTrends": "false",
+                          "useZabbixValueMapping": false
+                        },
+                        "proxy": {
+                          "filter": ""
+                        },
+                        "queryType": "2",
+                        "resultFormat": "time_series",
+                        "schema": 12,
+                        "table": {
+                          "skipEmptyValues": false
+                        },
+                        "tags": {
+                          "filter": ""
+                        },
+                        "textFilter": "",
+                        "trigger": {
+                          "filter": ""
+                        }
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "SLA"
+                  }
+                }
+              ],
+              "queryOptions": {
+                "hideTimeOverride": true,
+                "interval": "1h",
+                "timeFrom": "24h"
+              },
+              "transformations": [
+                {
+                  "group": "reduce",
+                  "kind": "Transformation",
+                  "spec": {
+                    "options": {
+                      "reducers": [
+                        "lastNotNull"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "description": "Provides consolidated monthly ICMP availability indicators based on native Zabbix SLA, including SLO target,\nservice coverage, compliance and accumulated downtime.",
+          "id": 7,
+          "links": [],
+          "title": "Monthly SLA Overview",
+          "transparent": true,
+          "vizConfig": {
+            "group": "marcusolsson-dynamictext-panel",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "afterRender": "const root = context.element?.matches?.(\".zsa-sla\")\n  ? context.element\n  : context.element?.querySelector(\".zsa-sla\");\n\nif (!root) return;\n\nconst contextElement = root.querySelector(\".sla-context\");\nconst kpiElement = root.querySelector(\".sla-kpis\");\nconst footerElement = root.querySelector(\".sla-footer\");\n\nif (!contextElement || !kpiElement || !footerElement) return;\n\n// ======================================================\n// CONFIGURATION\n// ======================================================\n\nconst MAX_AGE = 90 * 60 * 1000;\n\nconst ITEM_NAME = \"Zabbix SLA Assessment: Raw data\";\n\nconst SCHEMA_VERSION = \"1.0\";\n\n// ======================================================\n// JSON DATA EXTRACTION\n// ======================================================\n\nfunction getSLAData() {\n\n  const source = context.data?.data ?? context.data ?? [];\n  const rows = Array.isArray(source) ? source.flat(Infinity) : [source];\n\n  const candidates = [];\n\n  function decodeHTML(value) {\n\n    const decoder = document.createElement(\"textarea\");\n\n    decoder.innerHTML = value;\n\n    return decoder.value;\n  }\n\n  for (const row of rows) {\n\n    if (!row || typeof row !== \"object\") continue;\n\n    const raw =\n      row[\"Last *\"] ??\n      row[\"Last\"] ??\n      row[\"Value\"] ??\n      row[\"Zabbix SLA Assessment: Raw data\"];\n\n    if (raw == null) continue;\n\n    try {\n\n      let parsed = raw;\n\n      if (typeof raw === \"string\") {\n\n        try {\n\n          parsed = JSON.parse(raw);\n\n        } catch {\n\n          parsed = JSON.parse(\n            decodeHTML(raw)\n          );\n        }\n      }\n\n      if (\n        !parsed ||\n        typeof parsed !== \"object\"\n      ) continue;\n\n      const timestamp =\n        Number(row.Time) ||\n        Date.parse(parsed.metadata?.collected_at) ||\n        0;\n\n      candidates.push({\n        timestamp,\n        data: parsed\n      });\n\n    } catch (error) {\n\n      console.warn(\n        \"Invalid SLA JSON:\",\n        error.message\n      );\n    }\n  }\n\n  candidates.sort(\n    (a, b) => b.timestamp - a.timestamp\n  );\n\n  return candidates[0]?.data ?? null;\n}\n\n// ======================================================\n// FORMATTERS\n// ======================================================\n\nfunction numeric(value) {\n\n  if (\n    value === null ||\n    value === undefined ||\n    value === \"\"\n  ) return null;\n\n  const number = Number(value);\n\n  return Number.isFinite(number)\n    ? number\n    : null;\n}\n\nfunction percentage(value) {\n\n  const number = numeric(value);\n\n  return number === null\n    ? \"N/A\"\n    : `${number.toFixed(2)}%`;\n}\n\nfunction duration(value) {\n\n  const number = numeric(value);\n\n  if (number === null || number < 0) return \"N/A\";\n\n  const seconds = Math.floor(number);\n\n  const days = Math.floor(seconds / 86400);\n  const hours = Math.floor((seconds % 86400) / 3600);\n  const minutes = Math.floor((seconds % 3600) / 60);\n  const remaining = seconds % 60;\n\n  return [\n    days ? `${days}d` : \"\",\n    hours ? `${hours}h` : \"\",\n    minutes ? `${minutes}m` : \"\",\n    remaining ? `${remaining}s` : \"\"\n  ].filter(Boolean).join(\" \") || \"0s\";\n}\n\nfunction escapeHTML(value) {\n\n  return String(value ?? \"\")\n    .replace(/&/g, \"&amp;\")\n    .replace(/</g, \"&lt;\")\n    .replace(/>/g, \"&gt;\")\n    .replace(/\"/g, \"&quot;\")\n    .replace(/'/g, \"&#39;\");\n}\n\n// ======================================================\n// KPI RENDERING\n// ======================================================\n\nfunction renderKPIs(metrics) {\n\n  kpiElement.innerHTML = metrics.map(metric => `\n<div class=\"sla-kpi\">\n    <div class=\"sla-kpi-label\">\n        ${escapeHTML(metric.label)}\n    </div>\n    <div class=\"sla-kpi-value sla-${metric.state}\">\n        ${escapeHTML(metric.value)}\n    </div>\n    <div class=\"sla-kpi-description\">\n        ${escapeHTML(metric.description)}\n    </div>\n</div>\n`).join(\"\");\n}\n\nfunction renderUnavailable(message) {\n\n  contextElement.textContent = \"SLA Assessment\";\n\n  renderKPIs([\n    \"Infrastructure SLI\",\n    \"SLO Target\",\n    \"Service Coverage\",\n    \"SLO Compliance\",\n    \"Accumulated Downtime\"\n  ].map(label => ({\n    label,\n    value: \"N/A\",\n    state: \"unknown\",\n    description: \"No valid data\"\n  })));\n\n  footerElement.textContent = message;\n}\n\n// ======================================================\n// DATA VALIDATION\n// ======================================================\n\nconst data = getSLAData();\n\nif (!data) {\n\n  renderUnavailable(\"SLA data unavailable\");\n  return;\n}\n\nconst metadata = data.metadata ?? {};\n\nif (metadata.collection_status === \"error\" ||\n  data.collection_status === \"error\") {\n\n  renderUnavailable(\"SLA collection failed\");\n  return;\n}\n\nif (\n  metadata.schema_version !== SCHEMA_VERSION ||\n  !data.summary ||\n  !data.sla ||\n  !data.period\n) {\n\n  renderUnavailable(\"Invalid SLA data structure\");\n  return;\n}\n\nconst sla = data.sla;\nconst summary = data.summary;\nconst period = data.period;\n\n// ======================================================\n// COLLECTION FRESHNESS\n// ======================================================\n\nconst collectedAt = Date.parse(metadata.collected_at);\n\nconst age = Date.now() - collectedAt;\n\nconst stale =\n  !Number.isFinite(collectedAt) ||\n  age > MAX_AGE ||\n  age < -300000;\n\nconst valid = numeric(summary.valid_services);\nconst total = numeric(summary.total_services);\nconst expected = numeric(summary.expected_services);\n\nconst sli = numeric(summary.sli);\nconst slo = numeric(sla.slo);\n\nconst coverage = numeric(summary.coverage_ratio);\nconst compliance = numeric(summary.compliance_ratio);\n\nconst compliant = numeric(summary.services_compliant);\n\nconst downtime = numeric(summary.downtime_seconds);\n\nconst partialCoverage =\n  coverage !== 100 ||\n  valid !== expected ||\n  total !== expected;\n\nconst noData = valid === null || valid === 0;\n\nconst warning =\n  metadata.collection_status !== \"success\" ||\n  partialCoverage;\n\n// ======================================================\n// STATUS CLASSIFICATION\n// ======================================================\n\nfunction availabilityState() {\n\n  if (noData || sli === null || slo === null) {\n    return \"unknown\";\n  }\n\n  if (stale) return \"warning\";\n\n  if (sli < slo) return \"error\";\n\n  if (warning) return \"warning\";\n\n  return \"success\";\n}\n\nfunction coverageState() {\n\n  if (coverage === null) return \"unknown\";\n\n  if (stale || partialCoverage) return \"warning\";\n\n  return \"success\";\n}\n\nfunction complianceState() {\n\n  if (noData || compliance === null) {\n    return \"unknown\";\n  }\n\n  if (stale) return \"warning\";\n\n  if (compliance < 100) return \"error\";\n\n  if (warning) return \"warning\";\n\n  return \"success\";\n}\n\n// ======================================================\n// REPORTING PERIOD\n// ======================================================\n\nconst periodLabel = [\n  period.reference ?? \"Unknown period\",\n  period.status === \"in_progress\"\n    ? \"In progress\"\n    : \"Closed\",\n  period.partial ? \"Partial period\" : \"\"\n].filter(Boolean).join(\" · \");\n\ncontextElement.innerHTML = `\n<div class=\"sla-context-title\">\n    Native ICMP SLA\n</div>\n<div class=\"sla-context-period\">\n    ${escapeHTML(periodLabel)}\n</div>\n`;\n\n// ======================================================\n// EXECUTIVE INDICATORS\n// ======================================================\n\nconst metrics = [\n\n  {\n    label: \"Infrastructure SLI\",\n    value: percentage(sli),\n    state: availabilityState(),\n    description: noData || sli === null || slo === null\n      ? \"No valid data\"\n      : sli >= slo\n        ? \"Within SLO\"\n        : \"Below SLO\"\n  },\n\n  {\n    label: \"SLO Target\",\n    value: percentage(slo),\n    state: \"neutral\",\n    description: \"Monthly target\"\n  },\n\n  {\n    label: \"Service Coverage\",\n    value: percentage(coverage),\n    state: coverageState(),\n    description: `${valid ?? \"—\"} / ${expected ?? \"—\"} assets`\n  },\n\n  {\n    label: \"SLO Compliance\",\n    value: percentage(compliance),\n    state: complianceState(),\n    description: `${compliant ?? \"—\"} compliant`\n  },\n\n  {\n    label: \"Accumulated Downtime\",\n    value: noData ? \"N/A\" : duration(downtime),\n    state: noData || downtime === null\n      ? \"unknown\"\n      : stale\n        ? \"warning\"\n        : downtime > 0\n          ? \"warning\"\n          : \"neutral\",\n    description: \"Asset downtime\"\n  }\n];\n\nrenderKPIs(metrics);\n\n// ======================================================\n// COLLECTION FOOTER\n// ======================================================\n\nlet status = \"Collection successful\";\nlet statusClass = \"success\";\n\nif (stale) {\n\n  status = \"Stale collection\";\n  statusClass = \"warning\";\n\n} else if (noData) {\n\n  status = \"No availability data\";\n  statusClass = \"unknown\";\n\n} else if (warning) {\n\n  status = \"Partial coverage or collection warning\";\n  statusClass = \"warning\";\n}\n\nconst lastUpdate = Number.isFinite(collectedAt)\n  ? new Date(collectedAt).toLocaleString()\n  : \"N/A\";\n\nfooterElement.innerHTML = `\n<div class=\"sla-${statusClass}\">\n    ● ${escapeHTML(status)}\n</div>\n<div>\n    Last update: ${escapeHTML(lastUpdate)}\n</div>\n`;",
+                "content": "<div class=\"zsa-sla\">\n<div class=\"sla-context\"></div>\n<div class=\"sla-kpis\"></div>\n<div class=\"sla-footer\"></div>\n</div>",
+                "contentPartials": [],
+                "defaultContent": "<div class=\"zsa-sla\">\n<div class=\"sla-context\"></div>\n<div class=\"sla-kpis\"></div>\n<div class=\"sla-footer\"></div>\n</div>",
+                "editor": {
+                  "format": "auto",
+                  "language": "html"
+                },
+                "editors": [
+                  "styles",
+                  "afterRender"
+                ],
+                "externalStyles": [],
+                "helpers": "",
+                "renderMode": "data",
+                "styles": ".zsa-sla {\n    --sla-green: rgb(34, 160, 107);\n    --sla-yellow: rgb(234, 179, 8);\n    --sla-red: rgb(239, 68, 68);\n    --sla-gray: rgb(148, 163, 184);\n    --sla-border: rgba(148, 163, 184, 0.25);\n    --sla-surface: rgba(148, 163, 184, 0.04);\n\n    width: 100%;\n    padding: 6px;\n    box-sizing: border-box;\n    font-family: inherit;\n    container-type: inline-size;\n}\n\n.zsa-sla * {\n    box-sizing: border-box;\n}\n\n.zsa-sla .sla-context {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 4px;\n    margin-bottom: 8px;\n    font-size: 11px;\n}\n\n.zsa-sla .sla-context-title {\n    font-weight: 600;\n}\n\n.zsa-sla .sla-context-period {\n    opacity: 0.75;\n}\n\n.zsa-sla .sla-kpis {\n    display: grid;\n    grid-template-columns: repeat(5, minmax(0, 1fr));\n    gap: 8px;\n}\n\n.zsa-sla .sla-kpi {\n    min-width: 0;\n    padding: 10px;\n    border: 1px solid var(--sla-border);\n    border-radius: 7px;\n    background: var(--sla-surface);\n}\n\n.zsa-sla .sla-kpi-label {\n    font-size: 11px;\n    font-weight: 500;\n    opacity: 0.85;\n}\n\n.zsa-sla .sla-kpi-value {\n    font-size: 26px;\n    font-weight: 600;\n    line-height: 1.2;\n    margin-top: 6px;\n    overflow-wrap: anywhere;\n}\n\n.zsa-sla .sla-kpi-description {\n    font-size: 11px;\n    opacity: 0.7;\n    margin-top: 5px;\n}\n\n.zsa-sla .sla-footer {\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    flex-wrap: wrap;\n    gap: 4px;\n    margin-top: 8px;\n    padding-top: 6px;\n    border-top: 1px solid var(--sla-border);\n    font-size: 10px;\n}\n\n.zsa-sla .sla-success {\n    color: var(--sla-green);\n}\n\n.zsa-sla .sla-warning {\n    color: var(--sla-yellow);\n}\n\n.zsa-sla .sla-error {\n    color: var(--sla-red);\n}\n\n.zsa-sla .sla-unknown {\n    color: var(--sla-gray);\n}\n\n.zsa-sla .sla-neutral {\n    color: inherit;\n}\n\n@container (max-width: 850px) {\n    .zsa-sla .sla-kpi {\n        padding: 7px;\n    }\n\n    .zsa-sla .sla-kpi-value {\n        font-size: 22px;\n    }\n\n    .zsa-sla .sla-kpi-description {\n        font-size: 10px;\n    }\n}\n\n@container (max-width: 500px) {\n    .zsa-sla .sla-kpis {\n        grid-template-columns: repeat(2, minmax(0, 1fr));\n    }\n}",
+                "wrap": false
+              }
+            },
+            "version": "6.3.0"
+          }
+        }
+      },
+      "panel-8": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "-- Dashboard --"
+                      },
+                      "group": "datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "panelId": 7
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {
+                "hideTimeOverride": true,
+                "interval": "1h",
+                "timeFrom": "24h"
+              },
+              "transformations": []
+            }
+          },
+          "description": "Provides monthly ICMP availability indicators by infrastructure component, including SLO compliance, service coverage and accumulated asset downtime.",
+          "id": 8,
+          "links": [],
+          "title": "Component Availability",
+          "transparent": true,
+          "vizConfig": {
+            "group": "marcusolsson-dynamictext-panel",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "afterRender": "const root = context.element?.matches?.(\".zsa-component-sla\")\n  ? context.element\n  : context.element?.querySelector(\".zsa-component-sla\");\n\nif (!root) {\n  console.warn(\"SLA: root element not found\");\n  return;\n}\n\nconst container = root.querySelector(\".component-grid\");\nconst header = root.querySelector(\".component-context\");\n\nif (!container || !header) return;\n\n// ======================================================\n// CONFIGURATION\n// ======================================================\n\nconst MAX_AGE = 90 * 60 * 1000;\n\nconst COMPONENTS = [\n  { key: \"frontend\", label: \"FRONTEND / API\" },\n  { key: \"server\", label: \"ZABBIX SERVER\" },\n  { key: \"database\", label: \"DATABASE\" },\n  { key: \"proxy\", label: \"ZABBIX PROXIES\" }\n];\n\n// ======================================================\n// DATA EXTRACTION\n// ======================================================\n\nfunction getSLAData() {\n\n  const candidates = [];\n\n  const read = (values, index) =>\n    typeof values?.get === \"function\"\n      ? values.get(index)\n      : values?.[index];\n\n  function register(raw, time) {\n\n    if (raw == null) return;\n\n    try {\n\n      let parsed = raw;\n\n      if (typeof raw === \"string\") {\n\n        try {\n\n          parsed = JSON.parse(raw);\n\n        } catch {\n\n          const decoder = document.createElement(\"textarea\");\n\n          decoder.innerHTML = raw;\n\n          parsed = JSON.parse(decoder.value);\n        }\n      }\n\n      if (\n        !parsed ||\n        typeof parsed !== \"object\"\n      ) return;\n\n      if (\n        !parsed.metadata &&\n        !parsed.collection_status\n      ) return;\n\n      candidates.push({\n        timestamp:\n          Number(time) ||\n          Date.parse(parsed.metadata?.collected_at) ||\n          0,\n        data: parsed\n      });\n\n    } catch (error) {\n\n      console.warn(\n        \"SLA JSON parsing error:\",\n        error.message\n      );\n    }\n  }\n\n  // Read original Grafana DataFrames\n\n  const frames =\n    context.panelData?.series ??\n    context.panel?.data?.series ??\n    [];\n\n  for (const frame of frames) {\n\n    const fields = frame.fields ?? [];\n\n    const timeField = fields.find(\n      field =>\n        field.type === \"time\" ||\n        field.name === \"Time\"\n    );\n\n    for (const field of fields) {\n\n      if (field === timeField) continue;\n\n      if (\n        field.type !== \"string\" &&\n        field.name !== \"Value\" &&\n        field.name !== \"Last *\" &&\n        field.name !== \"Last\"\n      ) continue;\n\n      const length =\n        field.values?.length ??\n        frame.length ??\n        0;\n\n      for (let i = 0; i < length; i++) {\n\n        register(\n          read(field.values, i),\n          read(timeField?.values, i)\n        );\n      }\n    }\n  }\n\n  // Business Text fallback\n\n  if (!candidates.length) {\n\n    const source =\n      context.data?.data ??\n      context.data ??\n      [];\n\n    const rows = Array.isArray(source)\n      ? source.flat(Infinity)\n      : [source];\n\n    for (const row of rows) {\n\n      if (!row || typeof row !== \"object\") continue;\n\n      register(\n        row.Value ??\n        row[\"Last *\"] ??\n        row.Last ??\n        row[\"Zabbix SLA Assessment: Raw data\"],\n        row.Time\n      );\n    }\n  }\n\n  candidates.sort(\n    (a, b) => b.timestamp - a.timestamp\n  );\n\n  console.info(\"SLA records found:\", candidates.length);\n\n  return candidates[0]?.data ?? null;\n}\n\n// ======================================================\n// FORMATTERS\n// ======================================================\n\nfunction number(value) {\n\n  if (\n    value === null ||\n    value === undefined ||\n    value === \"\"\n  ) return null;\n\n  const result = Number(value);\n\n  return Number.isFinite(result)\n    ? result\n    : null;\n}\n\nfunction percentage(value) {\n\n  const result = number(value);\n\n  return result === null\n    ? \"N/A\"\n    : `${result.toFixed(2)}%`;\n}\n\nfunction duration(value) {\n\n  const result = number(value);\n\n  if (result === null || result < 0) return \"N/A\";\n\n  const seconds = Math.floor(result);\n\n  const days = Math.floor(seconds / 86400);\n  const hours = Math.floor((seconds % 86400) / 3600);\n  const minutes = Math.floor((seconds % 3600) / 60);\n  const remaining = seconds % 60;\n\n  return [\n    days ? `${days}d` : \"\",\n    hours ? `${hours}h` : \"\",\n    minutes ? `${minutes}m` : \"\",\n    remaining ? `${remaining}s` : \"\"\n  ].filter(Boolean).join(\" \") || \"0s\";\n}\n\n// ======================================================\n// DATA VALIDATION\n// ======================================================\n\nconst data = getSLAData();\n\nif (\n  !data ||\n  data.metadata?.schema_version !== \"1.0\" ||\n  data.metadata?.collection_status === \"error\" ||\n  data.collection_status === \"error\" ||\n  !data.components ||\n  !data.sla\n) {\n\n  header.textContent = \"SLA data unavailable\";\n\n  container.textContent = \"No valid component data\";\n\n  console.warn(\"SLA: invalid or unavailable data\");\n\n  return;\n}\n\nconst slo = number(data.sla.slo);\n\nconst collectedAt = Date.parse(\n  data.metadata.collected_at\n);\n\nconst age = Date.now() - collectedAt;\n\nconst stale =\n  !Number.isFinite(collectedAt) ||\n  age > MAX_AGE ||\n  age < -300000;\n\n// ======================================================\n// STATUS CLASSIFICATION\n// ======================================================\n\nfunction classify(component) {\n\n  const sli = number(component?.sli);\n  const valid = number(component?.valid_services);\n\n  if (\n    sli === null ||\n    slo === null ||\n    valid === null ||\n    valid === 0\n  ) {\n\n    return {\n      state: \"unknown\",\n      label: \"No data\"\n    };\n  }\n\n  if (stale) {\n\n    return {\n      state: \"warning\",\n      label: \"Stale collection\"\n    };\n  }\n\n  if (sli < slo) {\n\n    return {\n      state: \"error\",\n      label: \"Below SLO\"\n    };\n  }\n\n  if (\n    number(component.services_non_compliant) > 0\n  ) {\n\n    return {\n      state: \"warning\",\n      label: \"Service-level violation\"\n    };\n  }\n\n  if (\n    number(component.coverage_ratio) !== 100 ||\n    number(component.total_services) !== valid ||\n    data.metadata.collection_status !== \"success\"\n  ) {\n\n    return {\n      state: \"warning\",\n      label: \"Partial coverage\"\n    };\n  }\n\n  return {\n    state: \"success\",\n    label: \"Within SLO\"\n  };\n}\n\n// ======================================================\n// REPORTING CONTEXT\n// ======================================================\n\nheader.textContent = [\n  data.period?.reference ?? \"Unknown period\",\n  data.period?.partial ? \"Partial period\" : \"\",\n  `Monthly SLO: ${percentage(slo)}`\n].filter(Boolean).join(\" | \");\n\n// ======================================================\n// COMPONENT RENDERING\n// ======================================================\n\ncontainer.innerHTML = COMPONENTS.map(item => {\n\n  const component = data.components[item.key];\n\n  const sli = number(component?.sli);\n  const total = number(component?.total_services);\n  const valid = number(component?.valid_services);\n  const compliant = number(component?.services_compliant);\n\n  const status = classify(component);\n\n  const progress = sli === null\n    ? 0\n    : Math.max(0, Math.min(100, sli));\n\n  return `\n<div class=\"component-card\">\n\n    <div class=\"component-title\">\n        ${item.label}\n    </div>\n\n    <div class=\"component-value sla-${status.state}\">\n        ${percentage(sli)}\n    </div>\n\n    <div class=\"component-track\">\n        <div class=\"component-progress sla-${status.state}\"\n             style=\"width:${progress}%\">\n        </div>\n    </div>\n\n    <div class=\"component-row\">\n        <span class=\"component-label\">Assets</span>\n        <strong>${total ?? \"N/A\"}</strong>\n    </div>\n\n    <div class=\"component-row\">\n        <span class=\"component-label\">Compliant</span>\n        <strong>\n            ${compliant ?? \"N/A\"} / ${total ?? \"N/A\"}\n        </strong>\n    </div>\n\n    <div class=\"component-row\">\n        <span class=\"component-label\">Coverage</span>\n        <strong>\n            ${percentage(component?.coverage_ratio)}\n        </strong>\n    </div>\n\n    <div class=\"component-row\">\n        <span class=\"component-label\">Downtime</span>\n        <strong>\n            ${valid > 0\n      ? duration(component?.downtime_seconds)\n      : \"N/A\"}\n        </strong>\n    </div>\n\n    <div class=\"component-status sla-${status.state}\">\n        ● ${status.label}\n    </div>\n\n</div>\n`;\n\n}).join(\"\");\n\n",
+                "content": "<div class=\"zsa-component-sla\">\n<div class=\"component-context\"></div>\n<div class=\"component-grid\"></div>\n</div>",
+                "contentPartials": [],
+                "defaultContent": "<div class=\"zsa-component-sla\">\n<div class=\"component-context\">SLA Assessment</div>\n<div class=\"component-grid\">Waiting for data...</div>\n</div>",
+                "editor": {
+                  "format": "auto",
+                  "language": "html"
+                },
+                "editors": [
+                  "styles",
+                  "afterRender"
+                ],
+                "externalStyles": [],
+                "helpers": "",
+                "renderMode": "data",
+                "styles": ".zsa-component-sla {\n    --sla-green: rgb(34, 160, 107);\n    --sla-yellow: rgb(234, 179, 8);\n    --sla-red: rgb(239, 68, 68);\n    --sla-gray: rgb(148, 163, 184);\n    --sla-border: rgba(148, 163, 184, 0.25);\n    --sla-surface: rgba(148, 163, 184, 0.04);\n\n    width: 100%;\n    padding: 8px;\n    box-sizing: border-box;\n    font-family: inherit;\n}\n\n.zsa-component-sla * {\n    box-sizing: border-box;\n}\n\n.zsa-component-sla .component-context {\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    margin-bottom: 10px;\n    font-size: 12px;\n    opacity: 0.8;\n}\n\n.zsa-component-sla .component-grid {\n    display: grid;\n    grid-template-columns: repeat(4, minmax(0, 1fr));\n    gap: 8px;\n}\n\n.zsa-component-sla .component-card {\n    min-width: 0;\n    padding: 14px;\n    border: 1px solid var(--sla-border);\n    border-radius: 7px;\n    background: var(--sla-surface);\n}\n\n.zsa-component-sla .component-title {\n    font-size: 12px;\n    font-weight: 600;\n    letter-spacing: 0.3px;\n}\n\n.zsa-component-sla .component-value {\n    font-size: clamp(22px, 2vw, 30px);\n    font-weight: 600;\n    margin: 10px 0;\n    white-space: nowrap;\n}\n\n.zsa-component-sla .component-track {\n    position: relative;\n    height: 6px;\n    background: rgba(148, 163, 184, 0.15);\n    border-radius: 4px;\n    overflow: hidden;\n    margin-bottom: 14px;\n}\n\n.zsa-component-sla .component-progress {\n    height: 100%;\n    border-radius: 4px;\n    background: currentColor;\n}\n\n.zsa-component-sla .component-row {\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    gap: 8px;\n    margin: 7px 0;\n    font-size: 12px;\n}\n\n.zsa-component-sla .component-label {\n    opacity: 0.7;\n}\n\n.zsa-component-sla .component-status {\n    margin-top: 12px;\n    padding-top: 9px;\n    border-top: 1px solid var(--sla-border);\n    font-size: 11px;\n    font-weight: 500;\n}\n\n.zsa-component-sla .sla-success {\n    color: var(--sla-green);\n}\n\n.zsa-component-sla .sla-warning {\n    color: var(--sla-yellow);\n}\n\n.zsa-component-sla .sla-error {\n    color: var(--sla-red);\n}\n\n.zsa-component-sla .sla-unknown {\n    color: var(--sla-gray);\n}\n\n.zsa-component-sla .sla-neutral {\n    color: inherit;\n}\n\n@media (max-width: 750px) {\n    .zsa-component-sla .component-grid {\n        grid-template-columns: repeat(2, minmax(0, 1fr));\n    }\n}\n\n/* FINAL LAYOUT ADJUSTMENTS */\n\n.zsa-component-sla {\n    padding: 6px;\n    container-type: inline-size;\n}\n\n.zsa-component-sla .component-context {\n    margin-bottom: 6px;\n    font-size: 11px;\n}\n\n.zsa-component-sla .component-card {\n    padding: 10px;\n}\n\n.zsa-component-sla .component-title {\n    font-size: 12px;\n}\n\n.zsa-component-sla .component-value {\n    font-size: 26px;\n    margin: 6px 0;\n}\n\n.zsa-component-sla .component-track {\n    height: 5px;\n    margin-bottom: 8px;\n}\n\n.zsa-component-sla .component-row {\n    margin: 4px 0;\n    font-size: 11px;\n}\n\n.zsa-component-sla .component-status {\n    margin-top: 7px;\n    padding-top: 6px;\n    font-size: 11px;\n}\n\n@container (min-width: 501px) {\n    .zsa-component-sla .component-grid {\n        grid-template-columns: repeat(4, minmax(0, 1fr));\n    }\n}\n\n@container (max-width: 750px) {\n    .zsa-component-sla .component-card {\n        padding: 7px;\n    }\n\n    .zsa-component-sla .component-value {\n        font-size: 22px;\n    }\n}\n\n@container (max-width: 500px) {\n    .zsa-component-sla .component-grid {\n        grid-template-columns: repeat(2, minmax(0, 1fr));\n    }\n}",
+                "wrap": false
+              }
+            },
+            "version": "6.3.0"
+          }
+        }
+      },
+      "panel-9": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "-- Dashboard --"
+                      },
+                      "group": "datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "panelId": 7
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {
+                "hideTimeOverride": true,
+                "interval": "1h",
+                "timeFrom": "24h"
+              },
+              "transformations": []
+            }
+          },
+          "description": "Provides monthly ICMP availability indicators for Zabbix proxies, grouped dynamically by environment, including SLO compliance, service coverage and\naccumulated asset downtime.",
+          "id": 9,
+          "links": [],
+          "title": "Proxy Availability by Environment",
+          "transparent": true,
+          "vizConfig": {
+            "group": "marcusolsson-dynamictext-panel",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "afterRender": "const root = context.element?.matches?.(\".zsa-proxy-sla\")\n  ? context.element\n  : context.element?.querySelector(\".zsa-proxy-sla\");\n\nif (!root) return;\n\nconst summaryElement = root.querySelector(\".proxy-summary\");\nconst environmentsElement = root.querySelector(\".proxy-environments\");\nconst footerElement = root.querySelector(\".proxy-footer\");\n\nconst paginationElement =\n  root.querySelector(\".proxy-pagination\");\n\nif (!paginationElement) return;\n\nif (!summaryElement || !environmentsElement || !footerElement) return;\n\n// ======================================================\n// CONFIGURATION\n// ======================================================\n\nconst MAX_AGE = 90 * 60 * 1000;\nconst PAGE_SIZE = 3;\n\n// ======================================================\n// JSON DATA EXTRACTION\n// ======================================================\n\nfunction getSLAData() {\n\n  const candidates = [];\n\n  const read = (values, index) =>\n    typeof values?.get === \"function\"\n      ? values.get(index)\n      : values?.[index];\n\n  function register(raw, time) {\n\n    if (raw == null) return;\n\n    try {\n\n      let parsed = raw;\n\n      if (typeof raw === \"string\") {\n\n        try {\n\n          parsed = JSON.parse(raw);\n\n        } catch {\n\n          const decoder = document.createElement(\"textarea\");\n\n          decoder.innerHTML = raw;\n\n          parsed = JSON.parse(decoder.value);\n        }\n      }\n\n      if (!parsed || typeof parsed !== \"object\") return;\n\n      if (!parsed.metadata && !parsed.collection_status) return;\n\n      candidates.push({\n        timestamp:\n          Number(time) ||\n          Date.parse(parsed.metadata?.collected_at) ||\n          0,\n        data: parsed\n      });\n\n    } catch (error) {\n\n      console.warn(\"SLA JSON parsing error:\", error.message);\n    }\n  }\n\n  const frames =\n    context.panelData?.series ??\n    context.panel?.data?.series ??\n    [];\n\n  for (const frame of frames) {\n\n    const fields = frame.fields ?? [];\n\n    const timeField = fields.find(\n      field =>\n        field.type === \"time\" ||\n        field.name === \"Time\"\n    );\n\n    for (const field of fields) {\n\n      if (field === timeField) continue;\n\n      if (\n        field.type !== \"string\" &&\n        field.name !== \"Value\" &&\n        field.name !== \"Last *\" &&\n        field.name !== \"Last\"\n      ) continue;\n\n      const length =\n        field.values?.length ??\n        frame.length ??\n        0;\n\n      for (let i = 0; i < length; i++) {\n\n        register(\n          read(field.values, i),\n          read(timeField?.values, i)\n        );\n      }\n    }\n  }\n\n  if (!candidates.length) {\n\n    const source =\n      context.data?.data ??\n      context.data ??\n      [];\n\n    const rows = Array.isArray(source)\n      ? source.flat(Infinity)\n      : [source];\n\n    for (const row of rows) {\n\n      if (!row || typeof row !== \"object\") continue;\n\n      register(\n        row.Value ??\n        row[\"Last *\"] ??\n        row.Last ??\n        row[\"Zabbix SLA Assessment: Raw data\"],\n        row.Time\n      );\n    }\n  }\n\n  candidates.sort(\n    (a, b) => b.timestamp - a.timestamp\n  );\n\n  return candidates[0]?.data ?? null;\n}\n\n// ======================================================\n// FORMATTERS\n// ======================================================\n\nfunction number(value) {\n\n  if (\n    value === null ||\n    value === undefined ||\n    value === \"\"\n  ) return null;\n\n  const result = Number(value);\n\n  return Number.isFinite(result)\n    ? result\n    : null;\n}\n\nfunction percentage(value) {\n\n  const result = number(value);\n\n  return result === null\n    ? \"N/A\"\n    : `${result.toFixed(2)}%`;\n}\n\nfunction duration(value) {\n\n  const result = number(value);\n\n  if (result === null || result < 0) return \"N/A\";\n\n  const seconds = Math.floor(result);\n\n  const days = Math.floor(seconds / 86400);\n  const hours = Math.floor((seconds % 86400) / 3600);\n  const minutes = Math.floor((seconds % 3600) / 60);\n  const remaining = seconds % 60;\n\n  return [\n    days ? `${days}d` : \"\",\n    hours ? `${hours}h` : \"\",\n    minutes ? `${minutes}m` : \"\",\n    remaining ? `${remaining}s` : \"\"\n  ].filter(Boolean).join(\" \") || \"0s\";\n}\n\nfunction escapeHTML(value) {\n\n  return String(value ?? \"\")\n    .replace(/&/g, \"&amp;\")\n    .replace(/</g, \"&lt;\")\n    .replace(/>/g, \"&gt;\")\n    .replace(/\"/g, \"&quot;\")\n    .replace(/'/g, \"&#39;\");\n}\n\n// ======================================================\n// DATA VALIDATION\n// ======================================================\n\nconst data = getSLAData();\n\nif (\n  !data ||\n  data.metadata?.schema_version !== \"1.0\" ||\n  data.metadata?.collection_status === \"error\" ||\n  data.collection_status === \"error\" ||\n  !data.proxy_environments ||\n  !data.components?.proxy ||\n  !data.sla\n) {\n\n  summaryElement.textContent = \"SLA data unavailable\";\n\n  environmentsElement.textContent =\n    \"No valid proxy availability data\";\n\n  footerElement.textContent = \"\";\n  paginationElement.innerHTML = \"\";\n\n  return;\n}\n\nconst proxy = data.components.proxy;\n\nconst slo = number(data.sla.slo);\n\nconst collectedAt = Date.parse(\n  data.metadata.collected_at\n);\n\nconst age = Date.now() - collectedAt;\n\nconst stale =\n  !Number.isFinite(collectedAt) ||\n  age > MAX_AGE ||\n  age < -300000;\n\n// ======================================================\n// ENVIRONMENT INVENTORY\n// ======================================================\n\nconst environments = Object.entries(\n  data.proxy_environments\n).map(([name, metrics]) => ({\n  name,\n  ...metrics\n}));\n\nenvironments.sort((a, b) => {\n\n  const difference =\n    (number(b.total_services) ?? 0) -\n    (number(a.total_services) ?? 0);\n\n  return difference ||\n    a.name.localeCompare(b.name);\n});\n\n// ======================================================\n// STATUS CLASSIFICATION\n// ======================================================\n\nfunction classify(metrics) {\n\n  const sli = number(metrics?.sli);\n  const valid = number(metrics?.valid_services);\n\n  if (\n    sli === null ||\n    slo === null ||\n    valid === null ||\n    valid === 0\n  ) {\n\n    return {\n      state: \"unknown\",\n      label: \"No data\"\n    };\n  }\n\n  if (stale) {\n\n    return {\n      state: \"warning\",\n      label: \"Stale collection\"\n    };\n  }\n\n  if (sli < slo) {\n\n    return {\n      state: \"error\",\n      label: \"Below SLO\"\n    };\n  }\n\n  if (\n    number(metrics.services_non_compliant) > 0\n  ) {\n\n    return {\n      state: \"warning\",\n      label: \"Service-level violation\"\n    };\n  }\n\n  if (\n    number(metrics.coverage_ratio) !== 100 ||\n    number(metrics.total_services) !== valid ||\n    data.metadata.collection_status !== \"success\"\n  ) {\n\n    return {\n      state: \"warning\",\n      label: \"Partial coverage\"\n    };\n  }\n\n  return {\n    state: \"success\",\n    label: \"Within SLO\"\n  };\n}\n\n// ======================================================\n// SUMMARY KPIs\n// ======================================================\n\nconst proxyStatus = classify(proxy);\n\nconst metrics = [\n\n  {\n    label: \"Total Proxies\",\n    value: number(proxy.total_services) ?? \"N/A\",\n    state: \"neutral\"\n  },\n\n  {\n    label: \"Environments\",\n    value: environments.length,\n    state: \"neutral\"\n  },\n\n  {\n    label: \"Proxy SLI\",\n    value: percentage(proxy.sli),\n    state: proxyStatus.state\n  }\n];\n\nsummaryElement.innerHTML = metrics.map(metric => `\n<div class=\"proxy-kpi\">\n    <div class=\"proxy-kpi-label\">\n        ${escapeHTML(metric.label)}\n    </div>\n    <div class=\"proxy-kpi-value sla-${metric.state}\">\n        ${escapeHTML(metric.value)}\n    </div>\n</div>\n`).join(\"\");\n\n// ======================================================\n// ENVIRONMENT PAGINATION\n// ======================================================\n\nconst totalRecords = environments.length;\n\nconst totalPages = Math.max(\n  1,\n  Math.ceil(totalRecords / PAGE_SIZE)\n);\n\nconst previousPage = Number(\n  root.dataset.proxyPage ?? 0\n);\n\nlet currentPage = Math.max(\n  0,\n  Math.min(\n    totalPages - 1,\n    Number.isFinite(previousPage)\n      ? Math.floor(previousPage)\n      : 0\n  )\n);\n\n// ======================================================\n// ENVIRONMENT CARD\n// ======================================================\n\nfunction renderEnvironment(env) {\n\n  const status = classify(env);\n\n  const sli = number(env.sli);\n  const total = number(env.total_services);\n  const compliant = number(env.services_compliant);\n  const valid = number(env.valid_services);\n\n  const progress = sli === null\n    ? 0\n    : Math.max(0, Math.min(100, sli));\n\n  const tooltip = [\n    `Coverage: ${percentage(env.coverage_ratio)}`,\n    `Downtime: ${valid > 0\n      ? duration(env.downtime_seconds)\n      : \"N/A\"}`,\n    `SLO: ${percentage(slo)}`\n  ].join(\" | \");\n\n  return `\n<div class=\"proxy-environment\"\n     title=\"${escapeHTML(tooltip)}\">\n\n    <div class=\"proxy-row\">\n\n        <div class=\"proxy-name\">\n            ${escapeHTML(env.name.toUpperCase())}\n        </div>\n\n        <div class=\"proxy-value sla-${status.state}\">\n            ${percentage(sli)}\n        </div>\n\n    </div>\n\n    <div class=\"proxy-track\">\n\n        <div class=\"proxy-progress sla-${status.state}\"\n             style=\"width:${progress}%\">\n        </div>\n\n    </div>\n\n    <div class=\"proxy-row\">\n\n        <div class=\"proxy-details\">\n            ${total ?? \"N/A\"} proxies ·\n            ${compliant ?? \"N/A\"}/${total ?? \"N/A\"} compliant\n        </div>\n\n        <div class=\"proxy-status sla-${status.state}\">\n            ● ${status.label}\n        </div>\n\n    </div>\n\n</div>\n`;\n}\n\n// ======================================================\n// PAGE RENDERING\n// ======================================================\n\nfunction renderPage() {\n\n  root.dataset.proxyPage = String(currentPage);\n\n  if (totalRecords === 0) {\n\n    environmentsElement.textContent =\n      \"No proxy environments available\";\n\n    paginationElement.innerHTML = \"\";\n\n    return;\n  }\n\n  const start = currentPage * PAGE_SIZE;\n\n  const end = Math.min(\n    start + PAGE_SIZE,\n    totalRecords\n  );\n\n  const visible = environments.slice(start, end);\n\n  environmentsElement.innerHTML = visible\n    .map(renderEnvironment)\n    .join(\"\");\n\n  if (totalPages <= 1) {\n\n    paginationElement.innerHTML = \"\";\n\n    return;\n  }\n\n  paginationElement.innerHTML = `\n<button type=\"button\"\n        class=\"pagination-button\"\n        data-action=\"previous\"\n        aria-label=\"Previous page\"\n        ${currentPage === 0 ? \"disabled\" : \"\"}>\n    &#8249;\n</button>\n\n<span class=\"pagination-info\">\n    ${start + 1}–${end} of ${totalRecords}\n</span>\n\n<button type=\"button\"\n        class=\"pagination-button\"\n        data-action=\"next\"\n        aria-label=\"Next page\"\n        ${currentPage >= totalPages - 1\n      ? \"disabled\"\n      : \"\"}>\n    &#8250;\n</button>\n`;\n\n  paginationElement\n    .querySelector('[data-action=\"previous\"]')\n    ?.addEventListener(\"click\", () => {\n\n      if (currentPage > 0) {\n\n        currentPage--;\n\n        renderPage();\n      }\n    });\n\n  paginationElement\n    .querySelector('[data-action=\"next\"]')\n    ?.addEventListener(\"click\", () => {\n\n      if (currentPage < totalPages - 1) {\n\n        currentPage++;\n\n        renderPage();\n      }\n    });\n}\n\nrenderPage();\n\n// ======================================================\n// FOOTER\n// ======================================================\n\nfooterElement.innerHTML = `\n<div>\n    ${escapeHTML(data.period?.reference ?? \"N/A\")}\n    ${data.period?.partial ? \" · Partial period\" : \"\"}\n</div>\n<div>\n    SLO: ${percentage(slo)}\n</div>\n<div>\n    Downtime: ${number(proxy.valid_services) > 0\n    ? duration(proxy.downtime_seconds)\n    : \"N/A\"}\n</div>\n`;\n\n",
+                "content": "<div class=\"zsa-proxy-sla\">\n  <div class=\"proxy-summary\"></div>\n  <div class=\"proxy-environments\"></div>\n  <div class=\"proxy-pagination\"></div>\n  <div class=\"proxy-footer\"></div>\n</div>",
+                "contentPartials": [],
+                "defaultContent": "<div class=\"zsa-proxy-sla\">\n  <div class=\"proxy-summary\"></div>\n  <div class=\"proxy-environments\">Waiting for data...</div>\n  <div class=\"proxy-pagination\"></div>\n  <div class=\"proxy-footer\"></div>\n</div>",
+                "editor": {
+                  "format": "auto",
+                  "language": "html"
+                },
+                "editors": [
+                  "styles",
+                  "afterRender"
+                ],
+                "externalStyles": [],
+                "helpers": "",
+                "renderMode": "data",
+                "styles": ".zsa-proxy-sla {\n    --sla-green: rgb(34, 160, 107);\n    --sla-yellow: rgb(234, 179, 8);\n    --sla-red: rgb(239, 68, 68);\n    --sla-gray: rgb(148, 163, 184);\n    --sla-border: rgba(148, 163, 184, 0.25);\n    --sla-surface: rgba(148, 163, 184, 0.04);\n\n    width: 100%;\n    padding: 8px;\n    box-sizing: border-box;\n    font-family: inherit;\n}\n\n.zsa-proxy-sla * {\n    box-sizing: border-box;\n}\n\n.zsa-proxy-sla .proxy-summary {\n    display: grid;\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n    gap: 8px;\n    margin-bottom: 14px;\n}\n\n.zsa-proxy-sla .proxy-kpi {\n    padding: 10px;\n    min-width: 0;\n    border: 1px solid var(--sla-border);\n    border-radius: 7px;\n    background: var(--sla-surface);\n}\n\n.zsa-proxy-sla .proxy-kpi-label {\n    font-size: 11px;\n    opacity: 0.75;\n}\n\n.zsa-proxy-sla .proxy-kpi-value {\n    font-size: 23px;\n    font-weight: 600;\n    margin-top: 7px;\n    white-space: nowrap;\n}\n\n.zsa-proxy-sla .proxy-environments {\n    display: flex;\n    flex-direction: column;\n    gap: 10px;\n}\n\n.zsa-proxy-sla .proxy-environment {\n    padding: 12px;\n    border: 1px solid var(--sla-border);\n    border-radius: 7px;\n    background: var(--sla-surface);\n}\n\n.zsa-proxy-sla .proxy-row {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    gap: 8px;\n}\n\n.zsa-proxy-sla .proxy-name {\n    font-size: 13px;\n    font-weight: 600;\n    letter-spacing: 0.3px;\n}\n\n.zsa-proxy-sla .proxy-value {\n    font-size: 21px;\n    font-weight: 600;\n}\n\n.zsa-proxy-sla .proxy-track {\n    height: 6px;\n    margin: 10px 0;\n    border-radius: 4px;\n    background: rgba(148, 163, 184, 0.15);\n    overflow: hidden;\n}\n\n.zsa-proxy-sla .proxy-progress {\n    height: 100%;\n    border-radius: 4px;\n    background: currentColor;\n}\n\n.zsa-proxy-sla .proxy-details {\n    font-size: 11px;\n    opacity: 0.8;\n}\n\n.zsa-proxy-sla .proxy-status {\n    font-size: 11px;\n    font-weight: 500;\n}\n\n.zsa-proxy-sla .proxy-footer {\n    display: flex;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 8px;\n    border-top: 1px solid var(--sla-border);\n    margin-top: 12px;\n    padding-top: 9px;\n    font-size: 11px;\n    opacity: 0.8;\n}\n\n.zsa-proxy-sla .sla-success {\n    color: var(--sla-green);\n}\n\n.zsa-proxy-sla .sla-warning {\n    color: var(--sla-yellow);\n}\n\n.zsa-proxy-sla .sla-error {\n    color: var(--sla-red);\n}\n\n.zsa-proxy-sla .sla-unknown {\n    color: var(--sla-gray);\n}\n\n.zsa-proxy-sla .sla-neutral {\n    color: inherit;\n}\n\n/* FINAL LAYOUT AND PAGINATION */\n\n.zsa-proxy-sla {\n    padding: 6px;\n    container-type: inline-size;\n}\n\n.zsa-proxy-sla .proxy-summary {\n    gap: 6px;\n    margin-bottom: 8px;\n}\n\n.zsa-proxy-sla .proxy-kpi {\n    padding: 8px;\n}\n\n.zsa-proxy-sla .proxy-kpi-value {\n    font-size: 22px;\n    margin-top: 5px;\n    white-space: normal;\n    overflow-wrap: anywhere;\n}\n\n.zsa-proxy-sla .proxy-environments {\n    gap: 6px;\n}\n\n.zsa-proxy-sla .proxy-environment {\n    padding: 8px;\n}\n\n.zsa-proxy-sla .proxy-name {\n    font-size: 12px;\n    overflow-wrap: anywhere;\n}\n\n.zsa-proxy-sla .proxy-value {\n    font-size: 20px;\n    white-space: nowrap;\n}\n\n.zsa-proxy-sla .proxy-track {\n    height: 5px;\n    margin: 6px 0;\n}\n\n.zsa-proxy-sla .proxy-details,\n.zsa-proxy-sla .proxy-status {\n    font-size: 10px;\n}\n\n.zsa-proxy-sla .proxy-pagination {\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    gap: 12px;\n    margin-top: 8px;\n    min-height: 28px;\n}\n\n.zsa-proxy-sla .proxy-pagination:empty {\n    display: none;\n}\n\n.zsa-proxy-sla .pagination-button {\n    width: 28px;\n    height: 26px;\n    border: 1px solid var(--sla-border);\n    border-radius: 5px;\n    background: var(--sla-surface);\n    color: inherit;\n    cursor: pointer;\n    font-size: 17px;\n    line-height: 1;\n}\n\n.zsa-proxy-sla .pagination-button:hover:not(:disabled) {\n    background: rgba(148, 163, 184, 0.15);\n}\n\n.zsa-proxy-sla .pagination-button:disabled {\n    opacity: 0.3;\n    cursor: default;\n}\n\n.zsa-proxy-sla .pagination-info {\n    font-size: 11px;\n    opacity: 0.8;\n    min-width: 75px;\n    text-align: center;\n}\n\n.zsa-proxy-sla .proxy-footer {\n    margin-top: 8px;\n    padding-top: 6px;\n    font-size: 10px;\n}\n\n@container (max-width: 400px) {\n    .zsa-proxy-sla .proxy-kpi-value {\n        font-size: 18px;\n    }\n\n    .zsa-proxy-sla .proxy-kpi {\n        padding: 6px;\n    }\n\n    .zsa-proxy-sla .proxy-row {\n        flex-wrap: wrap;\n    }\n}",
+                "wrap": false
+              }
+            },
+            "version": "6.3.0"
+          }
+        }
+      }
+    },
+    "layout": {
+      "kind": "GridLayout",
+      "spec": {
+        "items": [
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-2"
+              },
+              "height": 3,
+              "width": 24,
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-7"
+              },
+              "height": 7,
+              "width": 24,
+              "x": 0,
+              "y": 3
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-8"
+              },
+              "height": 11,
+              "width": 24,
+              "x": 0,
+              "y": 10
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-9"
+              },
+              "height": 15,
+              "width": 8,
+              "x": 0,
+              "y": 21
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-4"
+              },
+              "height": 15,
+              "width": 16,
+              "x": 8,
+              "y": 21
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-10"
+              },
+              "height": 10,
+              "width": 12,
+              "x": 0,
+              "y": 36
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-11"
+              },
+              "height": 10,
+              "width": 12,
+              "x": 12,
+              "y": 36
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-3"
+              },
+              "height": 2,
+              "width": 24,
+              "x": 0,
+              "y": 46
+            }
+          }
+        ]
+      }
+    },
+    "links": [],
+    "liveNow": false,
+    "preferences": {
+      "layout": {
+        "kind": "AutoGridLayout",
+        "spec": {
+          "columnWidthMode": "standard",
+          "items": [],
+          "maxColumnCount": 3,
+          "rowHeightMode": "standard"
+        }
+      }
+    },
+    "preload": false,
+    "tags": [
+      "zabbix",
+      "infrastructure",
+      "monitoring",
+      "sre",
+      "monitoring-governance",
+      "availability",
+      "platform-health"
+    ],
+    "timeSettings": {
+      "autoRefresh": "1m",
+      "autoRefreshIntervals": [
+        "1m",
+        "5m",
+        "15m",
+        "1h"
+      ],
+      "fiscalYearStartMonth": 0,
+      "from": "now-24h",
+      "hideTimepicker": false,
+      "timezone": "browser",
+      "to": "now"
+    },
+    "title": "Zabbix Platform Availability",
+    "variables": [
+      {
+        "kind": "DatasourceVariable",
+        "spec": {
+          "allowCustomValue": false,
+          "current": {
+            "text": "",
+            "value": ""
+          },
+          "hide": "dontHide",
+          "includeAll": false,
+          "multi": false,
+          "name": "datasource",
+          "options": [],
+          "pluginId": "alexanderzobnin-zabbix-datasource",
+          "refresh": "onDashboardLoad",
+          "regex": "",
+          "skipUrlSync": false,
+          "label": "Zabbix datasource"
+        }
+      }
+    ]
+  }
+}
