@@ -4,9 +4,7 @@ from pathlib import Path
 
 from modules.exceptions import ConfigurationError
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent
-
 
 class Config:
     
@@ -296,3 +294,101 @@ class Config:
             raise ConfigurationError(
                 "SMTP_TIMEOUT must be greater than zero"
             )
+
+class SMTPConfig:
+
+    def __init__(self):
+
+        self.host = os.getenv("SMTP_HOST", "").strip()
+        self.port = int(os.getenv("SMTP_PORT", "587"))
+
+        self.username = os.getenv("SMTP_USERNAME", "")
+        self.password = os.getenv("SMTP_PASSWORD", "")
+
+        self.timeout = int(os.getenv("SMTP_TIMEOUT", "30"))
+
+        self.starttls = self._boolean(
+            "SMTP_STARTTLS", True
+        )
+
+        self.verify_ssl = self._boolean(
+            "SMTP_VERIFY_SSL", True
+        )
+
+        self.sender = os.getenv("EMAIL_FROM", "")
+        self.recipients = os.getenv("EMAIL_TO", "")
+        self.cc = os.getenv("EMAIL_CC", "")
+
+        self.subject_prefix = os.getenv(
+            "EMAIL_SUBJECT_PREFIX",
+            "Zabbix SLA Assessment"
+        )
+
+        self.attach_csv = self._boolean(
+            "EMAIL_ATTACH_CSV", True
+        )
+
+    @staticmethod
+    def _boolean(name, default):
+
+        value = os.getenv(name)
+
+        if value is None:
+            return default
+
+        value = value.strip().lower()
+
+        if value in ("true", "1", "yes", "on"):
+            return True
+
+        if value in ("false", "0", "no", "off"):
+            return False
+
+        raise ValueError(
+            "Invalid boolean configuration: " + name
+        )
+
+    def validate(self, require_email=False):
+
+        if not self.host:
+            raise ValueError("SMTP_HOST is required")
+
+        if not 1 <= self.port <= 65535:
+            raise ValueError("Invalid SMTP_PORT")
+
+        if self.timeout <= 0:
+            raise ValueError("Invalid SMTP_TIMEOUT")
+
+        if bool(self.username) != bool(self.password):
+            raise ValueError(
+                "SMTP_USERNAME and SMTP_PASSWORD "
+                "must be configured together"
+            )
+
+        if self.username and not self.starttls:
+            raise ValueError(
+                "SMTP authentication requires STARTTLS"
+            )
+
+        if require_email:
+
+            if not self.sender:
+                raise ValueError("EMAIL_FROM is required")
+
+            if not self.recipients.strip(" ,;"):
+                raise ValueError("EMAIL_TO is required")
+
+    def summary(self):
+
+        return {
+            "smtp_host": self.host,
+            "smtp_port": self.port,
+            "smtp_timeout": self.timeout,
+            "smtp_starttls": self.starttls,
+            "smtp_verify_ssl": self.verify_ssl,
+            "smtp_authentication": bool(self.username),
+            "sender_configured": bool(self.sender),
+            "recipients_configured": bool(self.recipients),
+            "cc_configured": bool(self.cc),
+            "attach_csv": self.attach_csv
+        }

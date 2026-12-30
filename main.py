@@ -6,13 +6,14 @@ import sys
 
 from pathlib import Path
 from datetime import datetime, timezone
+from html import escape
 
-from modules.config import Config
+from modules.config import Config, SMTPConfig
 from modules.zabbix_api import ZabbixAPI
 from modules.sla_collector import SLACollector
 from modules.exceptions import AssessmentError
 from modules.aggregator import Aggregator
-
+from modules.smtp_client import SMTPClient
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -59,6 +60,18 @@ def parse_args():
     group.add_argument(
         "--test-sli",
         action="store_true"
+    )
+    
+    group.add_argument(
+        "--test-smtp",
+        action="store_true",
+        help="Validate SMTP connectivity and authentication"
+    )
+
+    group.add_argument(
+        "--test-email",
+        action="store_true",
+        help="Send an SMTP integration test email"
     )
 
     parser.add_argument(
@@ -119,6 +132,27 @@ def main():
     try:
 
         config = Config(args.env_file)
+
+        # SMTP tests must run before Zabbix validation or API access.
+        if args.test_smtp or args.test_email:
+            try:
+                if args.test_smtp:
+                    result = test_smtp()
+                else:
+                    result = test_email(config.environment_id, VERSION)
+
+                print_json(result)
+                return 0 if result.get("smtp_status") == "success" else 1
+
+            except Exception as error:
+                print_json({
+                    "collector_version": VERSION,
+                    "smtp_status": "error",
+                    "error_type": type(error).__name__,
+                    "smtp_code": getattr(error, "smtp_code", None),
+                    "error": str(error)
+                })
+                return 1
 
         config.validate_zabbix()
 
@@ -404,6 +438,232 @@ def main():
 
             api.close()
 
+# ==========================================
+# SMTP CLIENT
+# ==========================================
+
+def create_smtp_client(config):
+
+    return SMTPClient(
+        host=config.host,
+        port=config.port,
+        username=config.username,
+        password=config.password,
+        timeout=config.timeout,
+        starttls=config.starttls,
+        verify_ssl=config.verify_ssl
+    )
+
+
+# ==========================================
+# SMTP CONNECTION TEST
+# ==========================================
+
+def test_smtp():
+
+    config = SMTPConfig()
+
+    config.validate()
+
+    client = create_smtp_client(config)
+
+    result = client.test_connection()
+
+    return {
+        **config.summary(),
+        **result
+    }
+
+
+# ==========================================
+# SMTP EMAIL TEST
+# ==========================================
+
+def test_email(environment_id, version):
+
+    config = SMTPConfig()
+
+    config.validate(require_email=True)
+
+    client = create_smtp_client(config)
+
+    generated_at = datetime.now(
+        timezone.utc
+    ).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    subject = (
+        f"[{environment_id}] "
+        f"{config.subject_prefix} | SMTP Test"
+    )
+
+    html_body = f"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+</head>
+
+<body style="
+    margin:0;
+    padding:20px;
+    background:#f4f6f8;
+    font-family:Arial,sans-serif;
+    color:#263238;
+">
+
+<table width="100%"
+       cellpadding="0"
+       cellspacing="0"
+       role="presentation">
+
+<tr>
+<td align="center">
+
+<table width="100%"
+       cellpadding="0"
+       cellspacing="0"
+       role="presentation"
+       style="
+           max-width:680px;
+           background:#ffffff;
+           border:1px solid #dce3ea;
+       ">
+
+<tr>
+<td style="
+    background:#1f4f8a;
+    padding:24px;
+    color:#ffffff;
+">
+
+    <div style="
+        font-size:24px;
+        font-weight:bold;
+    ">
+        Zabbix SLA Assessment
+    </div>
+
+    <div style="
+        font-size:13px;
+        margin-top:6px;
+    ">
+        SMTP Integration Test
+    </div>
+
+</td>
+</tr>
+
+<tr>
+<td style="padding:24px;">
+
+    <h2 style="
+        color:#22a06b;
+        font-size:20px;
+        margin:0 0 16px 0;
+    ">
+        Email Delivery Test
+    </h2>
+
+    <p style="font-size:14px;">
+        This message was generated to validate
+        the automated reporting configuration.
+    </p>
+
+    <table width="100%"
+           cellpadding="10"
+           cellspacing="0"
+           style="
+               border-collapse:collapse;
+               font-size:13px;
+           ">
+
+        <tr style="background:#f0f5fa;">
+            <td>Environment</td>
+            <td>
+                <strong>{escape(str(environment_id))}</strong>
+            </td>
+        </tr>
+
+        <tr>
+            <td>Collector version</td>
+            <td>{escape(str(version))}</td>
+        </tr>
+
+        <tr style="background:#f0f5fa;">
+            <td>Module</td>
+            <td>SMTP Client</td>
+        </tr>
+
+        <tr>
+            <td>Report type</td>
+            <td>Integration test</td>
+        </tr>
+
+        <tr style="background:#f0f5fa;">
+            <td>Generated at</td>
+            <td>{generated_at}</td>
+        </tr>
+
+    </table>
+
+    <p style="
+        margin-top:20px;
+        font-size:13px;
+        color:#607080;
+    ">
+        No production SLA data is included
+        in this message.
+    </p>
+
+</td>
+</tr>
+
+<tr>
+<td style="
+    background:#edf3f8;
+    padding:16px 24px;
+    font-size:11px;
+    color:#40566b;
+">
+
+    Automated message<br>
+    SRE Monitoring and Observability
+
+</td>
+</tr>
+
+</table>
+
+</td>
+</tr>
+
+</table>
+
+</body>
+</html>
+"""
+
+    result = client.send(
+        sender=config.sender,
+        recipients=config.recipients,
+        cc=config.cc,
+        subject=subject,
+        html_body=html_body,
+        text_body=(
+            "Zabbix SLA Assessment - SMTP Integration Test\n"
+            f"Environment: {environment_id}\n"
+            f"Collector version: {version}\n"
+            f"Generated at: {generated_at}\n"
+            "No production SLA data is included."
+        )
+    )
+
+    return {
+        "environment_id": environment_id,
+        "collector_version": version,
+        "report_type": "smtp_test",
+        **result
+    }
 
 if __name__ == "__main__":
 

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Zabbix Infrastructure SLA Report</title>
+</head>
+
+<body style="margin:0;padding:20px;background:#f4f6f8;font-family:Arial,sans-serif;color:#263238;">
+
+<table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+
+<tr>
+<td align="center">
+
+<table width="100%" cellpadding="0" cellspacing="0"
+       role="presentation"
+       style="max-width:1000px;background:#ffffff;border:1px solid #dce3ea;">
+
+    <!-- HEADER -->
+
+    <tr>
+        <td style="background:#1f4f8a;padding:20px;color:#ffffff;">
+
+            <div style="font-size:22px;font-weight:bold;">
+                Zabbix Infrastructure
+            </div>
+
+            <div style="font-size:13px;margin-top:5px;">
+                Monthly SLA Report
+            </div>
+
+        </td>
+    </tr>
+
+    <!-- REPORT CONTEXT -->
+
+    <tr>
+        <td style="padding:16px;font-size:13px;line-height:1.6;">
+
+            <strong>Environment:</strong> ${environment}<br>
+
+            <strong>Reference:</strong> ${reference}<br>
+
+            <strong>Reporting period:</strong> ${period_status}<br>
+
+            <strong>Generated at:</strong> ${generated_at}
+
+        </td>
+    </tr>
+
+    <!-- EXECUTIVE SUMMARY -->
+
+    <tr>
+        <td style="padding:0 16px 16px;">
+
+            <table width="100%" cellpadding="10" cellspacing="0"
+                   style="border-collapse:collapse;background:#f0f5fa;">
+
+                <tr style="font-size:11px;color:#607080;">
+
+                    <td width="25%">Availability</td>
+                    <td width="25%">SLO Target</td>
+                    <td width="25%">Compliance</td>
+                    <td width="25%">Downtime</td>
+
+                </tr>
+
+                <tr style="font-size:22px;font-weight:bold;">
+
+                    <td style="color:${sli_color};">${sli}</td>
+                    <td>${slo}</td>
+                    <td style="color:${compliance_color};">${compliance}</td>
+                    <td>${downtime}</td>
+
+                </tr>
+
+            </table>
+
+        </td>
+    </tr>
+
+    <!-- SERVICE DETAILS -->
+
+    <tr>
+        <td style="padding:0 16px 16px;">
+
+            <div style="font-size:14px;font-weight:bold;margin-bottom:12px;">
+                INFRASTRUCTURE AVAILABILITY DETAILS
+            </div>
+
+            <table width="100%" cellpadding="8" cellspacing="0"
+                   style="border-collapse:collapse;font-size:12px;">
+
+                <thead>
+
+                    <tr style="background:#1f4f8a;color:#ffffff;text-align:left;">
+
+                        <th>Customer</th>
+                        <th>Server</th>
+                        <th>Function</th>
+                        <th>SLI</th>
+                        <th>Downtime</th>
+                        <th>Status</th>
+
+                    </tr>
+
+                </thead>
+
+                <tbody>
+
+                    ${service_rows}
+
+                </tbody>
+
+            </table>
+
+        </td>
+    </tr>
+
+    <!-- ASSESSMENT STATUS -->
+
+    <tr>
+        <td style="padding:0 16px 16px;font-size:13px;">
+
+            <div style="color:${assessment_color};font-weight:bold;">
+                ${assessment_status}
+            </div>
+
+            <div style="margin-top:6px;color:#607080;">
+                Service coverage: ${coverage}
+            </div>
+
+        </td>
+    </tr>
+
+    <!-- FOOTER -->
+
+    <tr>
+        <td style="background:#edf3f8;padding:16px;font-size:11px;color:#40566b;line-height:1.6;">
+
+            Source: Native Zabbix SLA - ICMP Availability<br>
+
+            Network reachability only.<br>
+
+            Generated automatically by Zabbix SLA Assessment<br>
+
+            Collector version: ${collector_version}<br>
+
+            SRE Monitoring and Observability
+
+        </td>
+    </tr>
+
+</table>
+
+</td>
+</tr>
+
+</table>
+
+</body>
+</html>

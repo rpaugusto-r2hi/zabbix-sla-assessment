@@ -18,7 +18,10 @@ class ZabbixAPI:
         "apiinfo.version",
         "sla.get",
         "sla.getsli",
-        "service.get"
+        "service.get",
+        "hostgroup.get",
+        "host.get",
+        "trigger.get"
     )
 
     def __init__(self, config):

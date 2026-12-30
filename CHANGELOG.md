@@ -2,6 +2,47 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0-beta.2] - 2026-12-30
+
+### Added
+
+- Infrastructure discovery based on root host groups.
+- Host component and environment classification.
+- ICMP and Zabbix Agent readiness assessment.
+- Host and trigger tag validation.
+- Existing SLA service configuration audit.
+- Service hierarchy validation.
+- Provisioning and repair planning in dry-run mode.
+- Trigger inheritance and dependency assessment.
+- Template impact assessment.
+- Identification of affected hosts outside the SLA scope.
+- Standardization planning.
+- Offline assessment using JSON input.
+- Console and structured JSON output.
+
+### Validated
+
+- Zabbix 6.0.48 LTS.
+- Zabbix 7.0.28 LTS.
+- Infrastructure discovery.
+- ICMP and Agent trigger discovery.
+- Template inheritance inspection.
+- Standardization assessment.
+
+### Security
+
+- Read-only API operations.
+- No automatic template modifications.
+- No automatic trigger or host configuration changes.
+- No automatic SLA provisioning.
+
+### Known Limitations
+
+- Environment classification requires further refinement.
+- Inherited trigger tag updates require validation.
+- Agent SLA calculation is not yet implemented.
+- Automatic standardization and provisioning remain pending.
+
 ## [1.0.0-alpha.5] - 2026-12-24
 
 ### Added

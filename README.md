@@ -1,16 +1,16 @@
 # Zabbix SLA Assessment
 
-A lightweight Python-based solution for collecting and consolidating native Zabbix SLA indicators.
+A lightweight Python-based solution for native Zabbix SLA assessment, infrastructure readiness and configuration standardization planning.
 
 ## Overview
 
 Zabbix SLA Assessment provides a foundation for infrastructure availability reporting using native Zabbix Services and SLA capabilities.
 
-The project is designed to support Grafana dashboards, automated reports and operational availability assessments.
+The project supports Grafana dashboards, availability reporting and read-only infrastructure assessments. It also provides the foundation for controlled SLA provisioning without modifying existing monitoring configurations.
 
 ## Current Version
 
-`1.0.0-alpha.4`
+`1.0.0-beta.2`
 
 ## Implemented Features
 
@@ -42,13 +42,20 @@ The project is designed to support Grafana dashboards, automated reports and ope
 - Native environment file loading without python-dotenv
 - Parameterized Linux external script wrapper
 - Reusable Zabbix 7.0 template with a single JSON master item
+- HTML reporting and SMTP diagnostics
+- Annual report preview
+- ICMP and Agent readiness assessment
+- Existing service audit and dry-run repair planning
+- Template inheritance and impact assessment
+- Online and offline standardization planning
 
 ## Compatibility
 
 | Component | Status |
 |---|---|
-| Zabbix 7.0 LTS | Validated |
-| Zabbix 6.0 LTS | Planned validation |
+| Zabbix 7.0 LTS (7.0.28) | SLA collection, readiness and standardization assessment validated |
+| Zabbix 6.0 LTS (6.0.48) | Readiness and standardization assessment validated; full collector and template qualification pending |
+| Zabbix 8.0 LTS | Pending validation |
 | Python 3.6.8+ | Intended compatibility |
 | Linux | Collector execution validated; full deployment validation pending |
 | Windows | Development and validation |
@@ -134,11 +141,90 @@ Collect monthly availability history:
 python main.py --json --periods 3
 ```
 
+### Reporting
+
+The project includes HTML reporting, SMTP diagnostics and an annual report preview. Configure SMTP locally in `.env` before testing email delivery.
+
+```bash
+python main.py --test-smtp
+python main.py --test-email
+python main.py --json --periods 12 > sla_annual_test.json
+python preview_annual.py sla_annual_test.json --year 2026
+```
+
+The year is an example; select the year corresponding to the collected periods. Annual reporting and SMTP delivery require validation in the target environment. The email test may send a message to the configured recipients.
+
 ### Unit Tests
 
 ```bash
 python -m unittest discover -v
 ```
+
+## SLA Readiness and Standardization
+
+These tools assess infrastructure configuration before SLA provisioning. They do not create or modify Zabbix objects.
+
+### Readiness Assessment
+
+```bash
+python preview_readiness.py --group MONITORING
+python preview_readiness.py --group MONITORING --json > readiness_test.json
+```
+
+The assessment discovers host groups, infrastructure components, host tags, ICMP and Agent triggers, item keys, trigger expressions, recovery rules, dependencies and inheritance sources. Disabled hosts, classification conflicts and ambiguous triggers are identified for review.
+
+### Infrastructure Classification
+
+| Host tag | Purpose | Example |
+|---|---|---|
+| `PLATFORM` | Monitoring platform | `ZABBIX` |
+| `COMPONENT` | Infrastructure role | `SERVER`, `DATABASE`, `FRONTEND`, `PROXY`, `GRAFANA` |
+| `ENVIRONMENT` | Monitored environment | `EXAMPLE` |
+
+The current classification uses host groups and existing tags. Conflicting environment sources require review; existing operational tags must be preserved.
+
+### Trigger Tag Convention
+
+| Tag | ICMP | Agent |
+|---|---|---|
+| `SLA_HOST` | `{HOST.HOST}` | `{HOST.HOST}` |
+| `SLA_TYPE` | `ICMP` | `AGENT` |
+
+ICMP discovery uses `icmpping`. Agent discovery includes `agent.ping`, `zabbix[host,agent,available]` and, where supported, `zabbix[host,active_agent,available]`. A discovered trigger is not necessarily suitable for SLA measurement. Expressions, recovery, dependencies and unknown states require review.
+
+### Existing Service Audit and Repair Plan
+
+```bash
+python preview_provisioning.py --group MONITORING --audit
+python preview_provisioning.py --group MONITORING --plan
+python preview_provisioning.py --group MONITORING --plan --json > provisioning_plan.json
+```
+
+The audit compares existing service tags, problem tags and immediate parent hierarchy with the expected configuration. The plan proposes problem-tag corrections with rollback data. Missing services and other discrepancies remain pending or require manual review. No changes are applied.
+
+### Standardization and Template Impact Assessment
+
+```bash
+python preview_standardization.py --group MONITORING
+python preview_standardization.py --group MONITORING --json > standardization_test.json
+```
+
+The assessment identifies proposed host and trigger tag changes, classification conflicts, trigger selection exceptions and template inheritance impact. Impact counts are limited to objects visible to the API token. Hosts outside the candidate scope are reported; shared template changes are not applied.
+
+Offline assessment uses an existing readiness export without contacting the API:
+
+```bash
+python preview_standardization.py --input readiness_test.json
+```
+
+Template impact cannot be verified offline.
+
+### Measurement Boundaries
+
+- The existing SLA collector measures ICMP availability through native Zabbix services.
+- Agent readiness identifies configuration coverage, not measured Agent availability or SLI.
+- Agent and ICMP dependencies can suppress events and affect independent SLA measurement.
+- Automatic standardization, service creation, SLA creation and combined availability calculation are not implemented in this release.
 
 ## Security
 
@@ -286,22 +372,40 @@ to the core monitoring platform status.
 ICMP reachability does not represent application health
 or end-to-end service availability.
 
-Grafana infrastructure connectivity is independent of
-the Zabbix infrastructure SLA scope.
+Grafana connectivity status is independent of core platform status.
+Grafana may be included in the ICMP SLA when its service is configured
+and associated with the SLA.
 
 Error budget aggregation represents individual service
 budgets and must not be interpreted as a single platform
 downtime allowance.
 
+## Release Preparation (Windows)
+
+Update `VERSION`, `README.md` and `CHANGELOG.md`, then validate the Python files and run the tests:
+
+```powershell
+python -m compileall -q main.py modules preview_annual.py preview_provisioning.py preview_readiness.py preview_standardization.py
+python -m unittest discover -v
+powershell -ExecutionPolicy Bypass -File .\prepare-release.ps1
+```
+
+The PowerShell script prepares a versioned publication directory using an explicit file selection and integrity checks. Review all sensitive-information warnings and inspect the generated directory before uploading it manually through the repository web interface. Git CLI is not required.
+
+Never publish `.env`, production assessment exports, logs, generated reports containing internal data or credentials.
+
 ## Roadmap
 
-- HTML and CSV reports
-- SMTP notifications
-- Automated scheduling
-- Extended tests and production release validation
+- Refine environment classification and trigger selection policies.
+- Validate inherited trigger tag updates on supported Zabbix versions.
+- Implement controlled standardization with explicit approval and rollback.
+- Implement automatic service and SLA provisioning.
+- Extend assessment and reporting to Agent and functional availability.
+- Validate annual reporting, scheduling and production deployment.
+- Validate Zabbix 8.0 compatibility.
 
 ## Project Status
 
-Active development — Alpha release.
+Active development — Beta pre-release (`1.0.0-beta.2`).
 
-This pre-release supports Linux deployment and Zabbix integration for validation. Full production qualification, Zabbix 6.0 compatibility and Grafana integration remain pending.
+Readiness and standardization assessment have been exercised on Zabbix 6.0 and 7.0 LTS. The new assessment tools remain read-only. Full production qualification and automated provisioning are pending.
